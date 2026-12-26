@@ -1,7 +1,7 @@
 "use strict";
 /* Weather App PWA service worker: cache the app shell for offline use.
    Live weather data always comes from the network. */
-const CACHE = "weather-app-v12-responsive";
+const CACHE = "weather-app-v13-iphone-fullwidth";
 const ASSETS = [
   "./",
   "./index.html",

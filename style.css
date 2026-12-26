@@ -365,3 +365,36 @@ input,select{width:100%;min-height:44px}
   .app{padding-top:max(8px,env(safe-area-inset-top))}
   .seg button{overflow-wrap:break-word;line-height:1.25}
 }
+
+/* ===== iPhone full-width fix =====
+   Screenshot bug: content sat in the left ~40% with empty dark space on
+   the right. Cause: .app stayed a flex row, so the (off-canvas) sidebar
+   still reserved layout space, and wide min-content (hourly row / chart
+   canvas) could stretch the page past the phone width, making iOS Safari
+   zoom out to fit. On phones/tablets the shell is now a plain block:
+   no sidebar reservation, main/hero/tiles/cards are exactly 100% wide,
+   and every grid/flex child may shrink below its content size. */
+@media(max-width:1024px){
+  html,body{width:100%;max-width:100vw;overflow-x:hidden}
+  .app{display:block;width:100%;max-width:100vw;margin:0;gap:0}
+  .sidebar{position:fixed;flex:none}
+  .main{display:flex;width:100%;max-width:100%;min-width:0;margin:0}
+  .main>*{width:100%;max-width:100%;min-width:0}
+  .page{width:100%;max-width:100%;min-width:0}
+  .page>*{width:100%;max-width:100%;min-width:0}
+  .topbar,.quick,.status,.loading,.hero,.tiles,.grid2,.card,.foot{
+    width:100%;max-width:100%;min-width:0}
+  .grid2{grid-template-columns:minmax(0,1fr)}
+  .grid2>*{min-width:0;max-width:100%}
+  .hero>div{min-width:0;max-width:100%}
+  .tiles>*{min-width:0}
+  .hourly-row{max-width:100%;overflow-x:auto}
+  .chart,canvas.chart{width:100%!important;max-width:100%}
+}
+@media(max-width:640px){
+  .app{width:100vw;max-width:100vw}
+  .main,.page,.hero,.tiles,.grid2,.card{width:100%}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hero{flex-wrap:nowrap}
+  .hero>div:first-child{flex:1 1 auto;min-width:0}
+}
