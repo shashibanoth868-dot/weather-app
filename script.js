@@ -201,10 +201,27 @@ function rainSlots(){
 
 /* ---------- Canvas charts ---------- */
 function setupCanvas(cv){
-  const dpr=window.devicePixelRatio||1,w=cv.clientWidth||cv.parentElement.clientWidth||600,h=cv.height;
-  cv.width=w*dpr;cv.style.height=h+"px";const ctx=cv.getContext("2d");ctx.scale(dpr,dpr);
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=Math.max(220,cv.clientWidth||(cv.parentElement&&cv.parentElement.clientWidth)||600);
+  if(!cv.dataset.h)cv.dataset.h=cv.getAttribute("height")||180;
+  const h=w<480?Math.min(Number(cv.dataset.h),175):Number(cv.dataset.h);
+  cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+  cv.style.width="100%";cv.style.height=h+"px";
+  const ctx=cv.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);
   return{ctx,w,h};
 }
+/* Charts redraw at the new size on rotate/resize (debounced). */
+let resizeTimer=null,lastW=window.innerWidth;
+window.addEventListener("resize",()=>{
+  if(Math.abs(window.innerWidth-lastW)<2)return; /* ignore mobile URL-bar height changes */
+  lastW=window.innerWidth;
+  clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(()=>{if(wx)renderAll()},220);
+});
+window.addEventListener("orientationchange",()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(()=>{lastW=window.innerWidth;if(wx)renderAll()},320);
+});
 function chartColors(){return getComputedStyle(document.documentElement).getPropertyValue("--chart").trim()||"#e2e8f0"}
 function lineChart(cv,labels,series){
   if(!cv||!labels.length)return;const{ctx,w,h}=setupCanvas(cv);
