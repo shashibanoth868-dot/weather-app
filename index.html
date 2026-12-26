@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weather App — Banoth Shashikanth</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app">
+    <h1>🌤️ Weather App</h1>
+    <p class="subtitle">Search any city to see live weather</p>
+
+    <form id="search-form" class="search">
+      <input id="city-input" type="text" placeholder="Enter city name, e.g. Hyderabad" autocomplete="off" required />
+      <button type="submit" id="search-btn">Search</button>
+    </form>
+
+    <p id="status" class="status" aria-live="polite"></p>
+
+    <section id="result" class="card hidden">
+      <h2 id="place"></h2>
+      <div class="temp-row">
+        <span id="icon" class="icon"></span>
+        <span id="temperature" class="temperature"></span>
+      </div>
+      <p id="condition" class="condition"></p>
+      <div class="details">
+        <div><span>Humidity</span><strong id="humidity"></strong></div>
+        <div><span>Wind</span><strong id="wind"></strong></div>
+        <div><span>Feels like</span><strong id="feels"></strong></div>
+      </div>
+      <h3>Next 5 days</h3>
+      <div id="forecast" class="forecast"></div>
+    </section>
+
+    <footer>Built by Banoth Shashikanth · Data from Open-Meteo</footer>
+  </main>
+  <script src="script.js"></script>
+</body>
+</html>
