@@ -27,7 +27,7 @@
 <main class="wrap app">
   <section class="hero">
     <h1>Live weather, any city</h1>
-    <p>Your current location weather loads automatically. Or search any city for temperature, condition, humidity, wind and the next 5 days.</p>
+    <p>Your current location weather loads automatically. Or search any city for temperature, rain prediction, alerts, air quality, maps and 14-day forecast.</p>
   </section>
 
   <section class="card search-card">
@@ -42,6 +42,10 @@
       <button type="button" class="chip" data-city="Bengaluru">Bengaluru</button>
       <button type="button" class="chip" data-city="Chennai">Chennai</button>
       <button type="button" class="chip" data-city="Delhi">Delhi</button>
+    </div>
+    <div class="saved-box">
+      <div class="saved-head"><strong>⭐ Saved locations</strong><button type="button" id="save-location-btn" class="mini-btn">Save current</button></div>
+      <div id="saved-locations" class="chips saved-chips"><span class="section-note">No saved cities yet.</span></div>
     </div>
     <div id="installHint" class="install-hint" hidden>
       <p><b>Install cheyyali ante:</b></p>
@@ -62,7 +66,36 @@
       <div><span>Humidity</span><strong id="humidity"></strong></div>
       <div><span>Wind</span><strong id="wind"></strong></div>
       <div><span>Feels like</span><strong id="feels"></strong></div>
+      <div><span>Today min / max</span><strong id="minmax"></strong></div>
+      <div><span>Rain probability</span><strong id="rain-prob"></strong></div>
+      <div><span>Wind direction</span><strong id="wind-dir"></strong></div>
+      <div><span>UV index (max)</span><strong id="uv"></strong></div>
+      <div><span>Sunrise</span><strong id="sunrise"></strong></div>
+      <div><span>Sunset</span><strong id="sunset"></strong></div>
     </div>
+
+    <div id="alerts-box" class="alerts-box hidden"><h3>⚠️ Smart Weather Alerts</h3><ul id="alerts" class="advice"></ul></div>
+
+    <h3>🌧️ AI Rain Prediction</h3>
+    <div id="rain-prediction" class="info-grid rain-grid"></div>
+    <p class="section-note">Estimate from 15-minute forecast data (where available) + hourly rain probability. Not a guarantee.</p>
+
+    <div class="feature-grid">
+      <div class="feature-box"><h3>🤖 AI Daily Recommendations</h3><ul id="recommendations" class="advice"></ul></div>
+      <div class="feature-box"><h3>🧳 Travel Planner</h3><ul id="travel" class="advice"></ul></div>
+      <div class="feature-box"><h3>🌾 Farming Assistant</h3><ul id="farming" class="advice"></ul></div>
+      <div class="feature-box"><h3>❤️ Health & Pollution</h3><ul id="health" class="advice"></ul></div>
+    </div>
+
+    <h3>🗺️ Weather Map — Rain / Clouds / Wind</h3>
+    <div class="map-btns">
+      <button type="button" class="chip map-chip" data-overlay="rain">🌧️ Rain radar</button>
+      <button type="button" class="chip map-chip" data-overlay="clouds">☁️ Clouds</button>
+      <button type="button" class="chip map-chip" data-overlay="wind">💨 Wind</button>
+      <button type="button" class="chip map-chip" data-overlay="temp">🌡️ Temperature</button>
+    </div>
+    <iframe id="weather-map" class="weather-map" title="Weather map" loading="lazy"></iframe>
+    <p class="section-note">Map by Windy. If it does not load, <a id="map-link" href="https://www.windy.com/" target="_blank" rel="noopener">open map in new tab</a>.</p>
     <div class="summary-box">
       <h3>🤖 AI Summary</h3>
       <p id="summary"></p>
@@ -86,8 +119,11 @@
     <h3>🕐 Today — morning to now</h3>
     <div id="hourly" class="hourly"></div>
 
-    <h3>Next 5 days</h3>
-    <div id="forecast" class="forecast"></div>
+    <h3>⏰ Hourly forecast — next 24 hours</h3>
+    <div id="hourly-forecast" class="hourly"></div>
+
+    <h3>📆 14-day forecast</h3>
+    <div id="forecast" class="forecast-list"></div>
 
     <h3 class="history-heading">📅 Last 7 days</h3>
     <div id="history" class="history"></div>
