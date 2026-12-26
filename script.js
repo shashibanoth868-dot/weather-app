@@ -242,8 +242,8 @@ function ringSvg(pct){
    '<circle cx="95" cy="95" r="'+r+'" fill="none" stroke="rgba(148,163,184,.3)" stroke-width="15"/>'+
    '<circle cx="95" cy="95" r="'+r+'" fill="none" stroke="url(#rg)" stroke-width="15" stroke-linecap="round" '+
    'stroke-dasharray="'+c+'" stroke-dashoffset="'+off+'" style="transition:stroke-dashoffset .8s"/>'+
-   '<defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38bdf8"/>'+
-   '<stop offset="1" stop-color="#e879f9"/></linearGradient></defs></svg>'+
+   '<defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00D4FF"/>'+
+   '<stop offset="1" stop-color="#8B5CF6"/></linearGradient></defs></svg>'+
    '<div class="ring-center"><b>'+pct+'%</b><span>rain chance</span></div>';
 }
 const hourCard=(x,now)=>'<div class="hour-card'+(now?" now":"")+'"><div class="h-time">'+fmtTime(x.time)+'</div>'+
@@ -277,7 +277,7 @@ function renderOverview(){
   const hrs=hourSlice(24);
   $("overview-hourly").innerHTML=hrs.map((x,i)=>hourCard(x,i===0)).join("");
   lineChart($("overview-chart"),hrs.map(x=>fmtTime(x.time)),
-    [{data:hrs.map(x=>settings.tempUnit==="F"?x.temp*9/5+32:x.temp),color:"#38bdf8",fill:"rgba(56,189,248,.18)"}]);
+    [{data:hrs.map(x=>settings.tempUnit==="F"?x.temp*9/5+32:x.temp),color:"#00D4FF",fill:"rgba(0,212,255,.18)"}]);
   /* AI summary + history */
   const rs=rainSlots(),rw=rainWindows(rs.slots),umb=umbrellaAdvice(rw[60].prob,rw[60].mm);
   const cloudy=hrs.find(x=>x.cloud>=80),rainy=hrs.find(x=>(x.rainProb||0)>=50);
@@ -322,7 +322,7 @@ function renderDaily(){
       ' · '+round1(wx.daily.precipitation_sum[i]||0)+' mm</span></div>'}).join("");
   lineChart($("daily-chart"),days.map(i=>fmtDay(wx.daily.time[i]).split(" ")[0]),[
     {data:days.map(i=>settings.tempUnit==="F"?wx.daily.temperature_2m_max[i]*9/5+32:wx.daily.temperature_2m_max[i]),color:"#f97316"},
-    {data:days.map(i=>settings.tempUnit==="F"?wx.daily.temperature_2m_min[i]*9/5+32:wx.daily.temperature_2m_min[i]),color:"#38bdf8"}]);
+    {data:days.map(i=>settings.tempUnit==="F"?wx.daily.temperature_2m_min[i]*9/5+32:wx.daily.temperature_2m_min[i]),color:"#00D4FF"}]);
 }
 /* ---------- Render: rain prediction ---------- */
 function renderRain(){
@@ -337,7 +337,7 @@ function renderRain(){
     '<div class="meter"><i style="width:'+r.confidence+'%"></i></div>'+
     '<div class="row-line"><span>Data source</span><b>'+esc(rs.source)+'</b></div>';
   const labels=rs.slots.map((_,i)=>"+"+(i*15)+"m");
-  barChart($("rain-chart"),labels,rs.slots.map(v=>round1(v||0)),"#38bdf8");
+  barChart($("rain-chart"),labels,rs.slots.map(v=>round1(v||0)),"#00D4FF");
   $("rain-advice").innerHTML='<div class="ai-line">'+esc(umb[0]+" — "+umb[1])+'</div>'+
     '<p class="muted">Experimental estimate from forecast precipitation, not a trained ML model and not radar nowcasting.</p>';
 }
@@ -582,7 +582,7 @@ function applyTheme(){
   const dark=settings.theme==="dark"||(settings.theme==="auto"&&
     window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme=dark?"dark":"light";
-  document.querySelector('meta[name="theme-color"]').content=dark?"#0b1226":"#bae6fd";
+  document.querySelector('meta[name="theme-color"]').content=dark?"#07111F":"#07111F";
 }
 function saveSettings(){store.set("wm_settings",settings);applyTheme();if(wx)renderAll()}
 function initSettings(){

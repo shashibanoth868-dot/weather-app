@@ -1,5 +1,5 @@
 {
-  "background_color": "#0b1226",
+  "background_color": "#07111F",
   "categories": [
     "weather",
     "utilities"
@@ -44,5 +44,5 @@
   "scope": "./",
   "short_name": "WeatherMind",
   "start_url": "./",
-  "theme_color": "#0b1226"
+  "theme_color": "#07111F"
 }
