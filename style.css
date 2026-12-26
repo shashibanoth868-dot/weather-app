@@ -61,6 +61,14 @@ body {
   background: #f59e0b; color: #fff; font-weight: 700; font-size: 1rem; cursor: pointer;
 }
 .search button:disabled { opacity: 0.6; cursor: wait; }
+.location-btn {
+  width: 100%; min-height: 52px; margin-top: 10px;
+  padding: 12px 20px; border: 2px solid var(--blue); border-radius: 12px;
+  background: #e0f2fe; color: var(--blue);
+  font-weight: 800; font-size: 1rem; cursor: pointer;
+}
+.location-btn:active { transform: scale(0.99); }
+.location-btn:disabled { opacity: 0.6; cursor: wait; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
 .chip {

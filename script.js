@@ -2,6 +2,7 @@
 const form = document.getElementById("search-form");
 const input = document.getElementById("city-input");
 const button = document.getElementById("search-btn");
+const locationBtn = document.getElementById("location-btn");
 const statusEl = document.getElementById("status");
 const result = document.getElementById("result");
 
@@ -109,12 +110,101 @@ function render(place, data) {
   result.classList.remove("hidden");
 }
 
+async function reverseGeocode(latitude, longitude) {
+  /* Free, no-key reverse geocoding to turn GPS coordinates into a
+     readable place name. If it fails, weather still shows as
+     "Current location" — the forecast only needs the coordinates. */
+  try {
+    const url =
+      "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" +
+      latitude + "&longitude=" + longitude + "&localityLanguage=en";
+    const data = await fetchJson(url);
+    return {
+      name: data.city || data.locality || "Current location",
+      admin1: data.principalSubdivision || "",
+      country: data.countryName || "",
+      latitude,
+      longitude,
+    };
+  } catch (_) {
+    return { name: "Current location", admin1: "", country: "", latitude, longitude };
+  }
+}
+
+function setLoading(isLoading) {
+  button.disabled = isLoading;
+  if (locationBtn) locationBtn.disabled = isLoading;
+}
+
+async function loadCurrentLocation({ auto = false } = {}) {
+  if (!("geolocation" in navigator)) {
+    setStatus(
+      "Location is not supported in this browser. Search a city instead.",
+      true
+    );
+    if (auto) loadDefaultCity("Location is not supported in this browser.");
+    return;
+  }
+
+  setLoading(true);
+  setStatus("📍 Getting your current location…");
+  result.classList.add("hidden");
+
+  navigator.geolocation.getCurrentPosition(
+    async (position) => {
+      try {
+        const { latitude, longitude } = position.coords;
+        setStatus("Loading weather for your current location…");
+        const [place, data] = await Promise.all([
+          reverseGeocode(latitude, longitude),
+          fetchWeather(latitude, longitude),
+        ]);
+        render(place, data);
+        setStatus("📍 Showing weather for your current location.");
+      } catch (error) {
+        setStatus(error.message || "Could not load your location weather. Please try again.", true);
+        if (auto) loadDefaultCity(error.message || "Could not load your location weather.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    (error) => {
+      setLoading(false);
+      /* Denied / unavailable / timeout: don't block the app.
+         Explain plainly and fall back to a default city on first load,
+         so search and chips remain fully usable. */
+      const message =
+        error && error.code === error.PERMISSION_DENIED
+          ? "Location permission denied. Tap 📍 My Location and allow location to see your area's weather."
+          : "Could not get your current location. Tap 📍 My Location to try again.";
+      setStatus(message, true);
+      if (auto) loadDefaultCity(message);
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+  );
+}
+
+async function loadDefaultCity(message) {
+  try {
+    const place = await searchCity("Hyderabad");
+    const data = await fetchWeather(place.latitude, place.longitude);
+    render(place, data);
+    if (message) setStatus(message + " Showing Hyderabad for now — search any city above.", true);
+  } catch (_) {
+    /* Keep the location message already shown; search still works. */
+  }
+}
+
+if (locationBtn) {
+  locationBtn.addEventListener("click", () => loadCurrentLocation());
+}
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const city = input.value.trim();
   if (!city) return;
 
-  button.disabled = true;
+  setLoading(true);
   setStatus("Loading weather for " + city + "…");
   result.classList.add("hidden");
 
@@ -126,7 +216,7 @@ form.addEventListener("submit", async (event) => {
   } catch (error) {
     setStatus(error.message || "Something went wrong. Please try again.", true);
   } finally {
-    button.disabled = false;
+    setLoading(false);
   }
 });
 
@@ -137,6 +227,11 @@ document.querySelectorAll(".chip[data-city]").forEach((chip) => {
     form.requestSubmit();
   });
 });
+
+/* On first load, ask for location permission and show current
+   location weather automatically. If denied, Hyderabad is shown
+   as a fallback and search remains available. */
+loadCurrentLocation({ auto: true });
 
 /* --- PWA: install prompt + service worker --- */
 let deferredInstall = null;

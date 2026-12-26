@@ -6,6 +6,8 @@ Built by **Banoth Shashikanth** while learning web development.
 
 ## Features
 
+- Current location weather automatically on load (asks location permission; falls back to Hyderabad if denied)
+- 📍 My Location button to reload weather for where you are
 - Search weather by city name
 - Current temperature, weather condition, humidity, wind speed and "feels like" temperature
 - 5-day forecast with daily high/low temperatures
