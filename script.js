@@ -258,13 +258,17 @@ const hourCard=(x,now)=>'<div class="hour-card'+(now?" now":"")+'"><div class="h
 function renderOverview(){
   const c=wx.current,ti=todayIdx(),[label,icon]=condition(c.weather_code);
   document.body.dataset.weather=weatherKind(c.weather_code,c.is_day);
-  const placeLine=[place.name,place.city&&place.city!==place.name?place.city:null,place.admin,place.country]
-    .filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).map(esc).join(", ");
+  /* Prominent exact area first: "Dilsukhnagar, Hyderabad", then state/country. */
+  const mainPlace=[place.locality||place.name,place.city].filter(Boolean)
+    .filter((v,i,a)=>a.findIndex(x=>x.toLowerCase()===v.toLowerCase())===i);
+  const subPlace=[place.admin,place.country,wx.timezone].filter(Boolean)
+    .filter((v,i,a)=>a.findIndex(x=>x.toLowerCase()===v.toLowerCase())===i);
   const exactLine=isFinite(place.lat)&&isFinite(place.lon)?
     '<div class="coords">🎯 '+place.lat.toFixed(5)+", "+place.lon.toFixed(5)+
     (place.accuracy!=null&&isFinite(place.accuracy)?" · accuracy ±"+Math.max(1,Math.round(place.accuracy))+" m":"")+
     (place.exact?" · GPS exact location":"")+'</div>':"";
-  $("hero").innerHTML='<div><div class="place">📍 '+placeLine+' · '+esc(wx.timezone||"")+'</div>'+exactLine+
+  $("hero").innerHTML='<div><div class="place">📍 <strong>'+esc(mainPlace.join(", "))+'</strong></div>'+
+    (subPlace.length?'<div class="place-sub">'+esc(subPlace.join(" · "))+'</div>':"")+exactLine+
     '<div class="big-temp">'+fmtTemp(c.temperature_2m)+'</div><div class="cond">'+icon+" "+label+'</div>'+
     '<div class="sub">Feels like '+fmtTemp(c.apparent_temperature)+' · H '+fmtTemp(wx.daily.temperature_2m_max[ti])+
     ' / L '+fmtTemp(wx.daily.temperature_2m_min[ti])+'<br>Updated '+fmtTime(c.time)+' local · Live data</div></div>'+
@@ -580,30 +584,90 @@ function saveLocation(p){store.set("wm_last_location",
 function distKm(a,b){const R=6371,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lon-a.lon)*Math.PI/180;
   const h=Math.sin(dLa/2)**2+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)**2;
   return 2*R*Math.asin(Math.sqrt(h))}
-/* Exact area name: neighbourhood/suburb/village first, then city.
-   Nominatim (zoom 18) gives suburb-level detail; BigDataCloud is fallback. */
+/* Exact area name inside the city (e.g. "Dilsukhnagar, Hyderabad"), not
+   just the city. BigDataCloud localityInfo (administrative + informative)
+   is the primary source for neighbourhood/suburb/ward/locality entries;
+   Nominatim (zoom 18) runs in parallel as fallback. Results are merged:
+   a city-only answer from one source is NEVER final when the other
+   source knows the area — that was why only "Hyderabad" showed. */
+const AREA_SCORES=[[/neighbou?rhood/i,100],[/suburb/i,96],[/quarter/i,92],
+  [/\bward\b/i,90],[/residential/i,88],[/locality/i,86],[/village|hamlet/i,84],
+  [/city district|borough/i,80],[/\btown\b/i,78],
+  [/mandal|subdistrict|tehsil|taluk/i,76],[/municipality/i,72]];
+function cleanPlaceName(v){return String(v==null?"":v).trim().replace(/\s+/g," ")}
+function samePlace(a,b){return cleanPlaceName(a).toLowerCase()===
+  cleanPlaceName(b).toLowerCase()&&cleanPlaceName(a)!==""}
+function pickArea(candidates,exclude){
+  const ex=(exclude||[]).map(v=>cleanPlaceName(v).toLowerCase()).filter(Boolean);
+  const ok=candidates.filter(c=>c.name&&c.name.length>1&&!/^\d+$/.test(c.name)&&
+      !ex.includes(c.name.toLowerCase())&&
+      !/municipal corporation|district$/i.test(c.name))
+    .sort((a,b)=>b.score-a.score);
+  return ok.length?ok[0].name:"";
+}
+function bigDataCloudPlace(r){
+  if(!r||typeof r!=="object")return null;
+  const city=cleanPlaceName(r.city),admin=cleanPlaceName(r.principalSubdivision),
+    country=cleanPlaceName(r.countryName);
+  const info=r.localityInfo||{};
+  const entries=[...(info.administrative||[]),...(info.informative||[])];
+  const cands=[];
+  /* BigDataCloud's own locality field is usually the suburb/area. */
+  if(cleanPlaceName(r.locality))cands.push({name:cleanPlaceName(r.locality),score:94});
+  entries.forEach(x=>{
+    const name=cleanPlaceName(x&&x.name);if(!name)return;
+    const desc=String((x&&x.description)||"");
+    let score=0;
+    for(const[re,s]of AREA_SCORES)if(re.test(desc)){score=s;break}
+    const lvl=Number(x&&x.adminLevel);
+    /* adminLevel 9-11 = ward/suburb-level divisions inside a city. */
+    if(isFinite(lvl)&&lvl>=9)score=Math.max(score,64+lvl*2);
+    if(score)cands.push({name,score:score+Math.min(6,Number(x&&x.order)||0)/10});
+  });
+  return{locality:pickArea(cands,[city,admin,country]),city,admin,country};
+}
+function nominatimPlace(r){
+  const a=(r&&r.address)||{};
+  const city=cleanPlaceName(a.city||a.town||a.municipality||a.county||"");
+  const fields=[["neighbourhood",100],["suburb",96],["quarter",92],
+    ["residential",88],["village",84],["hamlet",84],["city_district",80],
+    ["borough",78],["town",76],["municipality",72]];
+  const cands=fields.map(([f,s])=>({name:cleanPlaceName(a[f]),score:s}))
+    .filter(c=>c.name);
+  return{locality:pickArea(cands,[city,a.state,a.country]),city,
+    admin:cleanPlaceName(a.state),country:cleanPlaceName(a.country)};
+}
+let reverseCache=null;
 async function reverseName(lat,lon){
-  try{
-    const r=await fetchJson("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat="+
-      lat+"&lon="+lon,5000);
-    const a=r.address||{};
-    const locality=a.neighbourhood||a.suburb||a.quarter||a.village||a.hamlet||a.town||a.city_district||"";
-    const city=a.city||a.town||a.municipality||a.county||"";
-    if(locality||city)return{name:locality||city,locality,city,
-      admin:a.state||"",country:a.country||""};
-  }catch(e){/* fall through to fallback */}
-  const r=await fetchJson("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="+lat+
-    "&longitude="+lon+"&localityLanguage=en",5000);
-  const info=(r.localityInfo&&(r.localityInfo.informative||[]))
-    .filter(x=>/suburb|neighbourhood|neighborhood|quarter|village/i.test(x.description||""))
-    .sort((x,y)=>(y.order||0)-(x.order||0))[0];
-  const locality=(info&&info.name)||r.locality||"";
-  const city=r.city||"";
-  return{name:locality||city||"My Location",locality,city,
-    admin:r.principalSubdivision||"",country:r.countryName||""};
+  /* GPS refinement calls this repeatedly; reuse a fresh nearby result. */
+  if(reverseCache&&distKm(reverseCache,{lat,lon})<0.1&&
+     Date.now()-reverseCache.ts<120000)return reverseCache.promise;
+  const promise=(async()=>{
+    const[bdc,nom]=await Promise.allSettled([
+      fetchJson("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="+lat+
+        "&longitude="+lon+"&localityLanguage=en",5000).then(bigDataCloudPlace),
+      fetchJson("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat="+
+        lat+"&lon="+lon,5000).then(nominatimPlace)
+    ]);
+    const b=bdc.status==="fulfilled"?bdc.value:null;
+    const n=nom.status==="fulfilled"?nom.value:null;
+    if(!b&&!n)throw new Error("Could not resolve area name");
+    let locality=(b&&b.locality)||(n&&n.locality)||"";
+    const cities=[b&&b.city,n&&n.city].filter(Boolean);
+    /* Prefer a city that differs from the area ("Dilsukhnagar" + "Hyderabad"). */
+    let city=cities.find(c=>!samePlace(c,locality))||cities[0]||"";
+    if(samePlace(locality,city))locality="";
+    return{name:locality||city||"My Location",locality,city,
+      admin:(b&&b.admin)||(n&&n.admin)||"",
+      country:(b&&b.country)||(n&&n.country)||""};
+  })();
+  reverseCache={lat,lon,ts:Date.now(),promise};
+  promise.catch(()=>{if(reverseCache&&reverseCache.promise===promise)reverseCache=null});
+  return promise;
 }
 function exactStatus(p){
-  return "📍 "+[p.name,p.city&&p.city!==p.name?p.city:null,p.admin].filter(Boolean).join(", ")+
+  return "📍 "+[p.locality||p.name,p.city,p.admin].filter(Boolean)
+    .filter((v,i,a)=>a.findIndex(x=>x.toLowerCase()===v.toLowerCase())===i).join(", ")+
     " · "+p.lat.toFixed(5)+", "+p.lon.toFixed(5)+
     (p.accuracy!=null?" · accuracy ±"+Math.max(1,Math.round(p.accuracy))+" m":"");
 }

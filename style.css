@@ -83,7 +83,9 @@ body.collapsed #install-btn{font-size:0}body.collapsed #install-btn::first-lette
 .tag.warn{background:rgba(245,158,11,.3)}
 /* Hero + tiles */
 .hero{padding:28px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;overflow:hidden;position:relative}
-.hero .place{font-size:1.05rem;color:var(--muted)}
+.hero .place{font-size:1.15rem;color:var(--muted)}
+.hero .place strong{font-size:clamp(1.35rem,4vw,1.8rem);font-weight:800;color:var(--text);letter-spacing:-.01em}
+.hero .place-sub{font-size:.95rem;color:var(--muted);margin-top:2px}
 .hero .coords{font-size:.85rem;color:var(--accent,#00D4FF);margin-top:4px;font-variant-numeric:tabular-nums}
 .hero .big-temp{font-size:clamp(3.4rem,9vw,5.6rem);font-weight:800;line-height:1.02;letter-spacing:-2px}
 .hero .cond{font-size:1.3rem;font-weight:650}
