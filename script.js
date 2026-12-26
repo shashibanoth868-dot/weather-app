@@ -1,5 +1,5 @@
 "use strict";
-/* WeatherMind AI — live data from Open-Meteo (free, no API key).
+/* WeatherMind AI — live weather data.
    "AI" features are experimental rule-based estimates computed from the
    live forecast in the browser. No trained ML model is connected. */
 
@@ -259,7 +259,7 @@ function renderOverview(){
     (place.country?", "+esc(place.country):"")+' · '+esc(wx.timezone||"")+'</div>'+
     '<div class="big-temp">'+fmtTemp(c.temperature_2m)+'</div><div class="cond">'+icon+" "+label+'</div>'+
     '<div class="sub">Feels like '+fmtTemp(c.apparent_temperature)+' · H '+fmtTemp(wx.daily.temperature_2m_max[ti])+
-    ' / L '+fmtTemp(wx.daily.temperature_2m_min[ti])+'<br>Updated '+fmtTime(c.time)+' local · Live Open-Meteo data</div></div>'+
+    ' / L '+fmtTemp(wx.daily.temperature_2m_min[ti])+'<br>Updated '+fmtTime(c.time)+' local · Live data</div></div>'+
     '<div class="hero-icon" aria-hidden="true">'+icon+'</div>';
   const h0=hourSlice(1)[0]||{};
   const tiles=[

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>WeatherMind AI — AI Weather Intelligence</title>
-<meta name="description" content="WeatherMind AI: live weather, experimental rain prediction, smart alerts, travel planner, farming and health assistant. Live data from Open-Meteo.">
+<meta name="description" content="WeatherMind AI: live weather, experimental rain prediction, smart alerts, travel planner, farming and health assistant.">
 <meta name="theme-color" content="#07111F">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -32,7 +32,7 @@
       <button data-section="settings"><span>⚙</span>Settings</button>
     </nav>
     <div class="side-foot">
-      <p class="honest">Live data: Open-Meteo.<br>“AI” = experimental rule-based estimates, <b>not</b> a trained ML model.</p>
+      <p class="honest">Live weather data.<br>“AI” = experimental rule-based estimates, <b>not</b> a trained ML model.</p>
       <button class="btn ghost" id="install-btn">⬇ Install app</button>
       <p class="install-hint" id="install-hint" hidden></p>
     </div>
@@ -67,7 +67,7 @@
     <section class="page" id="sec-rain">
       <article class="card glass">
         <h2>🌧 AI Rain Prediction <small class="tag warn">experimental estimate — not a trained ML model</small></h2>
-        <p class="muted">Derived live from Open-Meteo 15-minute precipitation forecast (hourly probability fallback where 15-min data is unavailable). Separate from the forecast elsewhere in the app.</p>
+        <p class="muted">Derived live from the 15-minute precipitation forecast (hourly probability fallback where 15-min data is unavailable). Separate from the forecast elsewhere in the app.</p>
         <div class="seg" id="rain-windows" aria-label="Rain prediction window">
           <button data-min="15">15 min</button><button data-min="30">30 min</button>
           <button data-min="60" class="active">60 min</button><button data-min="120">120 min</button>
@@ -173,13 +173,13 @@
           <button class="btn ghost" id="install-btn-2">⬇ Install app</button>
         </div>
         <h3>About &amp; honesty</h3>
-        <p class="muted">WeatherMind AI shows <b>live</b> forecast data from Open-Meteo (no fake live data, no sample weather).
+        <p class="muted">WeatherMind AI shows <b>live</b> forecast data (no fake live data, no sample weather).
         “AI” features are experimental rule-based estimates computed in your browser from that forecast — no trained
         machine-learning model is connected. Alerts are threshold estimates, not official warnings. Pollen data is
         Europe-only in the source API and is labelled unavailable elsewhere.</p>
       </article>
     </section>
-    <footer class="foot muted">WeatherMind AI · Live data © Open-Meteo · Map © Windy</footer>
+    <footer class="foot muted">WeatherMind AI · Live weather data · Map © Windy</footer>
   </main>
 </div>
 <script src="script.js"></script>

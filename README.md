@@ -38,7 +38,7 @@ offline app shell.
 
 ## Honesty notes
 
-- All weather shown is **live data from [Open-Meteo](https://open-meteo.com)**
+- All weather shown is **live weather data**
   (free, no API key). No fake live data, no sample weather.
 - “AI” features are **experimental rule-based estimates** computed in the
   browser from the live forecast — no trained machine-learning model is
