@@ -1,741 +1,652 @@
-// Weather App — data from Open-Meteo (free, no API key needed)
-const form = document.getElementById("search-form");
-const input = document.getElementById("city-input");
-const button = document.getElementById("search-btn");
-const locationBtn = document.getElementById("location-btn");
-const statusEl = document.getElementById("status");
-const result = document.getElementById("result");
+"use strict";
+/* WeatherMind AI — live data from Open-Meteo (free, no API key).
+   "AI" features are experimental rule-based estimates computed from the
+   live forecast in the browser. No trained ML model is connected. */
 
-// WMO weather codes -> [label, emoji]
+/* ================= Pure helpers (also unit-tested in Node) ================= */
 const CONDITIONS = {
-  0: ["Clear sky", "☀️"], 1: ["Mainly clear", "🌤️"], 2: ["Partly cloudy", "⛅"],
-  3: ["Overcast", "☁️"], 45: ["Fog", "🌫️"], 48: ["Fog", "🌫️"],
-  51: ["Light drizzle", "🌦️"], 53: ["Drizzle", "🌦️"], 55: ["Dense drizzle", "🌦️"],
-  61: ["Light rain", "🌧️"], 63: ["Rain", "🌧️"], 65: ["Heavy rain", "🌧️"],
-  71: ["Light snow", "🌨️"], 73: ["Snow", "❄️"], 75: ["Heavy snow", "❄️"],
-  80: ["Rain showers", "🌦️"], 81: ["Rain showers", "🌧️"], 82: ["Violent showers", "⛈️"],
-  95: ["Thunderstorm", "⛈️"], 96: ["Thunderstorm with hail", "⛈️"], 99: ["Thunderstorm with hail", "⛈️"],
+  0:["Clear sky","☀️"],1:["Mainly clear","🌤️"],2:["Partly cloudy","⛅"],3:["Overcast","☁️"],
+  45:["Fog","🌫️"],48:["Fog","🌫️"],51:["Light drizzle","🌦️"],53:["Drizzle","🌦️"],55:["Dense drizzle","🌦️"],
+  56:["Freezing drizzle","🌦️"],57:["Freezing drizzle","🌦️"],61:["Light rain","🌧️"],63:["Rain","🌧️"],
+  65:["Heavy rain","🌧️"],66:["Freezing rain","🌧️"],67:["Freezing rain","🌧️"],71:["Light snow","🌨️"],
+  73:["Snow","❄️"],75:["Heavy snow","❄️"],77:["Snow grains","🌨️"],80:["Rain showers","🌦️"],
+  81:["Rain showers","🌧️"],82:["Violent showers","⛈️"],85:["Snow showers","🌨️"],86:["Snow showers","🌨️"],
+  95:["Thunderstorm","⛈️"],96:["Thunderstorm with hail","⛈️"],99:["Thunderstorm with hail","⛈️"]
 };
-
-function condition(code) {
-  return CONDITIONS[code] || ["Unknown", "🌡️"];
+const condition = (code) => CONDITIONS[code] || ["Unknown","🌡️"];
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const round1 = (v) => Math.round(v*10)/10;
+function weatherKind(code, isDay){
+  if(!isDay && (code===0||code===1)) return "night";
+  if([95,96,99,82].includes(code)) return "storm";
+  if([51,53,55,56,57,61,63,65,66,67,80,81].includes(code)) return "rain";
+  if([71,73,75,77,85,86].includes(code)) return "snow";
+  if(code===0||code===1) return "sunny";
+  return "cloudy";
 }
-
-function setStatus(message, isError = false) {
-  statusEl.textContent = message;
-  statusEl.className = "status" + (isError ? " error" : "");
+function windDir(deg){
+  if(deg==null||isNaN(deg)) return "—";
+  return ["N","NE","E","SE","S","SW","W","NW"][Math.round(((deg%360)+360)%360/45)%8];
 }
-
-async function fetchJson(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("Network error (" + response.status + ")");
-  return response.json();
+function aqiCategory(aqi){
+  if(aqi==null) return ["Unavailable","—"];
+  if(aqi<=50) return ["Good","🟢"]; if(aqi<=100) return ["Moderate","🟡"];
+  if(aqi<=150) return ["Unhealthy for sensitive groups","🟠"]; if(aqi<=200) return ["Unhealthy","🔴"];
+  if(aqi<=300) return ["Very unhealthy","🟣"]; return ["Hazardous","🟤"];
 }
-
-async function searchCity(city) {
-  /* Ask for several matches: names like "Hyderabad" exist in more than one
-     country, and taking result[0] blindly can show another city's weather.
-     Among exact-name matches, pick the largest city by population
-     (Hyderabad, India >> Hyderabad, Pakistan). */
-  const geoUrl =
-    "https://geocoding-api.open-meteo.com/v1/search?name=" +
-    encodeURIComponent(city) + "&count=10&language=en&format=json";
-  const geo = await fetchJson(geoUrl);
-  if (!geo.results || geo.results.length === 0) {
-    throw new Error('City "' + city + '" not found. Check the spelling and try again.');
-  }
-  const exact = geo.results.filter(
-    (r) => r.name && r.name.toLowerCase() === city.toLowerCase()
-  );
-  const pool = exact.length ? exact : geo.results;
-  return pool.slice().sort((a, b) => (b.population || 0) - (a.population || 0))[0];
+function uvCategory(uv){
+  if(uv==null) return "Unavailable";
+  if(uv<3) return "Low"; if(uv<6) return "Moderate"; if(uv<8) return "High";
+  if(uv<11) return "Very high"; return "Extreme";
 }
-
-async function fetchWeather(latitude, longitude) {
-  const url =
-    "https://api.open-meteo.com/v1/forecast?latitude=" + latitude +
-    "&longitude=" + longitude +
-    "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,precipitation,rain" +
-    "&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,cloud_cover,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index,soil_moisture_0_to_1cm" +
-    "&minutely_15=temperature_2m,precipitation,rain,weather_code" +
-    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant" +
-    /* Explicit units + the city's own timezone, so "current" temperature
-       is in °C for that place, not the viewer's timezone.
-       past_days=7 gives last 7 days history in the same call. */
-    "&temperature_unit=celsius&wind_speed_unit=kmh" +
-    "&timezone=auto&past_days=7&forecast_days=14";
-
-  const aqUrl =
-    "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + latitude +
-    "&longitude=" + longitude +
-    "&current=us_aqi,european_aqi,pm2_5,pm10,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen" +
-    "&timezone=auto";
-
-  /* Air quality is a bonus: if that API fails, weather still shows. */
-  const [data, air] = await Promise.all([
-    fetchJson(url),
-    fetchJson(aqUrl).catch(() => null),
-  ]);
-  data.airQuality = air && air.current ? air.current : null;
-  return data;
+function rainIntensity(mmPerHour){
+  if(mmPerHour<=0) return "None"; if(mmPerHour<0.5) return "Very light";
+  if(mmPerHour<2.5) return "Light"; if(mmPerHour<7.6) return "Moderate";
+  if(mmPerHour<50) return "Heavy"; return "Violent";
 }
-
-function fmtHour(iso) {
-  const hour = Number(iso.slice(11, 13));
-  const suffix = hour >= 12 ? "PM" : "AM";
-  const h12 = hour % 12 === 0 ? 12 : hour % 12;
-  return h12 + " " + suffix;
-}
-
-function fmtDay(isoDate) {
-  const date = new Date(isoDate + "T00:00:00");
-  return date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
-}
-
-const RAIN_CODES = [51, 53, 55, 61, 63, 65, 80, 81, 82, 95, 96, 99];
-
-function aqiCategory(aqi) {
-  if (aqi == null) return ["Not available", ""];
-  if (aqi <= 50) return ["Good 🟢", "Air is clean. Outdoor activities are fine."];
-  if (aqi <= 100) return ["Moderate 🟡", "Air is okay. Sensitive people, take it easy outdoors."];
-  if (aqi <= 150) return ["Unhealthy for sensitive groups 🟠", "Asthma/allergy unte mask better. Long outdoor exercise avoid cheyyi."];
-  if (aqi <= 200) return ["Unhealthy 🔴", "Mask vesuko, outdoor exercise avoid cheyyi."];
-  if (aqi <= 300) return ["Very unhealthy 🟣", "Bayataki velladam thagginchu, mask must."];
-  return ["Hazardous ⚫", "Bayataki vellaku. Windows close chesi unchu."];
-}
-
-function render(place, data) {
-  const current = data.current;
-  const [label, emoji] = condition(current.weather_code);
-
-  document.getElementById("place").textContent =
-    place.name +
-    (place.admin1 ? ", " + place.admin1 : "") +
-    (place.country ? ", " + place.country : "");
-  document.getElementById("icon").textContent = emoji;
-  /* Show the API value as-is (1 decimal), no rounding surprises. */
-  document.getElementById("temperature").textContent =
-    Number(current.temperature_2m).toFixed(1) + "°C";
-  const updatedEl = document.getElementById("updated");
-  if (updatedEl && current.time) {
-    updatedEl.textContent =
-      "Updated " + current.time.replace("T", " ") +
-      (data.timezone ? " (" + data.timezone + ")" : "");
-  }
-  document.getElementById("condition").textContent = label;
-  document.getElementById("humidity").textContent =
-    current.relative_humidity_2m + "%";
-  document.getElementById("wind").textContent =
-    Math.round(current.wind_speed_10m) + " km/h";
-  document.getElementById("feels").textContent =
-    Math.round(current.apparent_temperature) + "°C";
-
-  /* Daily arrays include past 7 days + today + next 5 days.
-     Find today's index from the current timestamp. */
-  const todayStr = (current.time || "").slice(0, 10);
-  let todayIdx = data.daily.time.indexOf(todayStr);
-  if (todayIdx < 0) todayIdx = 7;
-
-  const forecastEl = document.getElementById("forecast");
-  forecastEl.innerHTML = "";
-  for (let i = todayIdx; i < Math.min(todayIdx + 14, data.daily.time.length); i++) {
-    const [dayLabel, dayEmoji] = condition(data.daily.weather_code[i]);
-    const row = document.createElement("div");
-    row.className = "history-row forecast-row";
-    const prob = data.daily.precipitation_probability_max ? data.daily.precipitation_probability_max[i] : null;
-    const rainMm = data.daily.precipitation_sum ? data.daily.precipitation_sum[i] : null;
-    row.innerHTML =
-      "<span>" + dayEmoji + " <strong>" + (i===todayIdx?"Today":fmtDay(data.daily.time[i])) + "</strong> · " + dayLabel + "</span>" +
-      "<strong>" + Math.round(data.daily.temperature_2m_min[i]) + "° / " + Math.round(data.daily.temperature_2m_max[i]) + "°C</strong>" +
-      '<span class="rain">' + (prob==null?"":"🌧️ "+prob+"%") + (rainMm==null?"":" · "+Number(rainMm).toFixed(1)+" mm") + "</span>";
-    forecastEl.appendChild(row);
-  }
-
-  /* --- Last 7 days history --- */
-  const historyEl = document.getElementById("history");
-  historyEl.innerHTML = "";
-  for (let i = todayIdx - 1; i >= Math.max(0, todayIdx - 7); i--) {
-    const [dayLabel, dayEmoji] = condition(data.daily.weather_code[i]);
-    const rainMm = data.daily.precipitation_sum ? data.daily.precipitation_sum[i] : null;
-    const row = document.createElement("div");
-    row.className = "history-row";
-    row.innerHTML =
-      "<span>" + dayEmoji + " <strong>" + fmtDay(data.daily.time[i]) + "</strong> · " + dayLabel + "</span>" +
-      "<strong>" + Math.round(data.daily.temperature_2m_max[i]) + "° / " +
-      Math.round(data.daily.temperature_2m_min[i]) + "°</strong>" +
-      '<span class="rain">' + (rainMm == null ? "" : "🌧️ " + Number(rainMm).toFixed(1) + " mm") + "</span>";
-    historyEl.appendChild(row);
-  }
-
-  /* --- Hourly analysis --- */
-  const hourly = data.hourly || { time: [] };
-  const nowIso = current.time || "";
-  const nowHour = Number(nowIso.slice(11, 13)) || 0;
-  const hours = hourly.time.map((time, i) => ({
-    time,
-    temp: hourly.temperature_2m[i],
-    code: hourly.weather_code[i],
-    cloud: hourly.cloud_cover ? hourly.cloud_cover[i] : null,
-    rainProb: hourly.precipitation_probability ? hourly.precipitation_probability[i] : null,
-    precip: hourly.precipitation ? hourly.precipitation[i] : null,
-  }));
-  const future = hours.filter((h) => h.time > nowIso).slice(0, 24);
-  const isRainHour = (h) =>
-    RAIN_CODES.includes(h.code) || (h.precip != null && h.precip >= 0.2) ||
-    (h.rainProb != null && h.rainProb >= 50);
-  const maybeRainHour = (h) => isRainHour(h) || (h.rainProb != null && h.rainProb >= 30);
-  const isCloudyHour = (h) =>
-    (h.cloud != null && h.cloud >= 60) || h.code === 2 || h.code === 3;
-
-  /* Today morning (5 AM) to now; before 5 AM show midnight to now. */
-  const startHour = nowHour >= 5 ? 5 : 0;
-  const hourlyEl = document.getElementById("hourly");
-  hourlyEl.innerHTML = "";
-  hours
-    .filter((h) => h.time.slice(0, 10) === todayStr &&
-      Number(h.time.slice(11, 13)) >= startHour &&
-      Number(h.time.slice(11, 13)) <= nowHour)
-    .forEach((h) => {
-      const [, hourEmoji] = condition(h.code);
-      const el = document.createElement("div");
-      el.className = "hour" + (Number(h.time.slice(11, 13)) === nowHour ? " now" : "");
-      el.innerHTML =
-        "<strong>" + fmtHour(h.time) + "</strong>" +
-        '<span class="d-icon">' + hourEmoji + "</span>" +
-        Number(h.temp).toFixed(1) + "°";
-      hourlyEl.appendChild(el);
-    });
-  if (!hourlyEl.children.length) {
-    hourlyEl.innerHTML = '<p class="section-note">Hourly data not available.</p>';
-  }
-
-  /* --- Cloudy when / rain when / umbrella --- */
-  const cloudyNow = isCloudyHour({ cloud: current.cloud_cover, code: current.weather_code });
-  const firstCloudy = future.find(isCloudyHour);
-  const firstClearAfterCloud = cloudyNow ? future.find((h) => !isCloudyHour(h)) : null;
-  document.getElementById("cloud-info").textContent = cloudyNow
-    ? "Cloudy now" + (firstClearAfterCloud ? ", clear by " + fmtHour(firstClearAfterCloud.time) : "")
-    : firstCloudy
-      ? "Around " + fmtHour(firstCloudy.time) +
-        (firstCloudy.time.slice(0, 10) !== todayStr ? " tomorrow" : "")
-      : "No heavy clouds in next 24 hrs";
-
-  const rainingNow = RAIN_CODES.includes(current.weather_code) ||
-    (current.precipitation != null && current.precipitation > 0);
-  const firstRain = future.find(isRainHour);
-  const firstMaybeRain = future.find(maybeRainHour);
-  const maxRainProb = future.reduce(
-    (max, h) => Math.max(max, h.rainProb == null ? 0 : h.rainProb), 0);
-  document.getElementById("rain-info").textContent = rainingNow
-    ? "Raining now 🌧️"
-    : firstRain
-      ? "Around " + fmtHour(firstRain.time) +
-        (firstRain.time.slice(0, 10) !== todayStr ? " tomorrow" : "") +
-        (firstRain.rainProb != null ? " (" + firstRain.rainProb + "% chance)" : "")
-      : firstMaybeRain
-        ? "Small chance around " + fmtHour(firstMaybeRain.time) +
-          " (" + firstMaybeRain.rainProb + "%)"
-        : "No rain expected in next 24 hrs";
-
-  const umbrellaNeeded = rainingNow || future.slice(0, 12).some(isRainHour);
-  const umbrellaMaybe = !umbrellaNeeded && future.slice(0, 12).some(maybeRainHour);
-  document.getElementById("umbrella-info").textContent = umbrellaNeeded
-    ? "Yes, carry umbrella ☂️"
-    : umbrellaMaybe
-      ? "Better carry a small one"
-      : "No need today ✅";
-
-  /* --- Air quality --- */
-  const air = data.airQuality;
-  const [aqiLabel, aqiAdvice] = aqiCategory(air ? air.us_aqi : null);
-  document.getElementById("aqi").textContent =
-    air && air.us_aqi != null ? Math.round(air.us_aqi) + " · " + aqiLabel : "—";
-  document.getElementById("pm25").textContent =
-    air && air.pm2_5 != null ? Number(air.pm2_5).toFixed(1) + " µg/m³" : "—";
-  document.getElementById("pm10").textContent =
-    air && air.pm10 != null ? Number(air.pm10).toFixed(1) + " µg/m³" : "—";
-  document.getElementById("aqi-note").textContent = air
-    ? aqiAdvice
-    : "Air quality data is not available for this place right now.";
-
-  /* --- AI summary (smart advice generated from live data) --- */
-  const feels = Math.round(current.apparent_temperature);
-  const todayMax = Math.round(data.daily.temperature_2m_max[todayIdx]);
-  const todayMin = Math.round(data.daily.temperature_2m_min[todayIdx]);
-  const clothing =
-    feels >= 34 ? "Light cotton clothes vesuko, water ekkuva tagu. Heat ekkuva undi."
-    : feels >= 28 ? "Light clothes saripothayi. Bayataki velthe cap/sunscreen use cheyyi."
-    : feels >= 21 ? "Normal clothes comfortable ga untayi."
-    : feels >= 15 ? "Light jacket leda hoodie vesuko, koncham challaga untundi."
-    : "Warm jacket must. Challaga undi, ears/ hands cover cheyyi.";
-
-  /* Best upcoming time: comfortable temp, low rain chance. */
-  const candidates = future.filter((h) => {
-    const hour = Number(h.time.slice(11, 13));
-    return hour >= 6 && hour <= 21;
+/* Experimental rain estimate for 15/30/60/120-min windows from 15-min slots.
+   slots: array of precipitation mm per 15 min starting "now". */
+function rainWindows(slots){
+  const out={};
+  [15,30,60,120].forEach(min=>{
+    const n=min/15, s=slots.slice(0,n);
+    const mm=s.reduce((a,b)=>a+(b||0),0);
+    const wet=s.filter(v=>(v||0)>0.02).length;
+    let prob = s.length? Math.round(clamp((wet/s.length)*70 + Math.min(mm*35,30),0,98)) : 0;
+    if(mm<=0.02) prob=Math.min(prob,8);
+    out[min]={prob, mm:round1(mm*10)/10, intensity:rainIntensity(mm/(min/60)),
+      confidence: s.length>=n? (min<=60?88:76) : 55};
   });
-  let best = null;
-  let bestScore = Infinity;
-  candidates.forEach((h) => {
-    const score = Math.abs(h.temp - 24) + (h.rainProb || 0) / 5 + (isRainHour(h) ? 50 : 0);
-    if (score < bestScore) { bestScore = score; best = h; }
-  });
-  const bestTimeText = best
-    ? fmtHour(best.time) + (best.time.slice(0, 10) !== todayStr ? " tomorrow" : " today") +
-      " (" + Number(best.temp).toFixed(0) + "°C)"
-    : "—";
-
-  document.getElementById("summary").textContent =
-    place.name + " lo ippudu " + Number(current.temperature_2m).toFixed(1) + "°C, " +
-    label.toLowerCase() + ". Ee roju " + todayMin + "°–" + todayMax + "°C untundi. " +
-    (rainingNow
-      ? "Ippudu varsham padutundi, bayataki velthe umbrella must."
-      : firstRain
-        ? "Varsham " + fmtHour(firstRain.time) + " ki vache chance undi."
-        : "Next 24 hours lo varsham chance takkuva (" + maxRainProb + "% max).");
-
-  const adviceItems = [
-    "☂️ Umbrella: " + (umbrellaNeeded ? "carry cheyyi, varsham chance undi."
-      : umbrellaMaybe ? "small umbrella unte better."
-      : "avasaram ledhu."),
-    "👕 Clothing: " + clothing,
-    "🕐 Best time bayataki velladaniki: " + bestTimeText + ".",
-  ];
-  if (air && air.us_aqi != null && air.us_aqi > 100) {
-    adviceItems.push("😷 Air quality: AQI " + Math.round(air.us_aqi) + " — mask vesuko.");
-  }
-  if (current.wind_speed_10m >= 30) {
-    adviceItems.push("💨 Wind ekkuva (" + Math.round(current.wind_speed_10m) + " km/h) — bike travel careful.");
-  }
-  const adviceEl = document.getElementById("advice");
-  adviceEl.innerHTML = "";
-  adviceItems.forEach((item) => {
-    const li = document.createElement("li");
-    li.textContent = item;
-    adviceEl.appendChild(li);
-  });
-
-  renderExtra(place, data, {future, hours, todayIdx, todayStr, rainingNow, umbrellaNeeded, umbrellaMaybe, firstRain, best});
-  result.classList.remove("hidden");
+  return out;
 }
-
-async function reverseGeocode(latitude, longitude) {
-  /* Free, no-key reverse geocoding to turn GPS coordinates into a
-     readable place name. If it fails, weather still shows as
-     "Current location" — the forecast only needs the coordinates. */
-  try {
-    const url =
-      "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" +
-      latitude + "&longitude=" + longitude + "&localityLanguage=en";
-    const data = await fetchJson(url);
-    return {
-      name: data.city || data.locality || "Current location",
-      admin1: data.principalSubdivision || "",
-      country: data.countryName || "",
-      latitude,
-      longitude,
-    };
-  } catch (_) {
-    return { name: "Current location", admin1: "", country: "", latitude, longitude };
-  }
-}
-
-function setLoading(isLoading) {
-  button.disabled = isLoading;
-  if (locationBtn) locationBtn.disabled = isLoading;
-}
-
-async function loadCurrentLocation({ auto = false } = {}) {
-  if (!("geolocation" in navigator)) {
-    setStatus(
-      "Location is not supported in this browser. Search a city instead.",
-      true
-    );
-    if (auto) loadDefaultCity("Location is not supported in this browser.");
-    return;
-  }
-
-  setLoading(true);
-  setStatus("📍 Getting your current location…");
-  result.classList.add("hidden");
-
-  navigator.geolocation.getCurrentPosition(
-    async (position) => {
-      try {
-        const { latitude, longitude } = position.coords;
-        setStatus("Loading weather for your current location…");
-        const [place, data] = await Promise.all([
-          reverseGeocode(latitude, longitude),
-          fetchWeather(latitude, longitude),
-        ]);
-        render(place, data);
-        setStatus("📍 Showing weather for your current location.");
-      } catch (error) {
-        setStatus(error.message || "Could not load your location weather. Please try again.", true);
-        if (auto) loadDefaultCity(error.message || "Could not load your location weather.");
-      } finally {
-        setLoading(false);
-      }
-    },
-    (error) => {
-      setLoading(false);
-      /* Denied / unavailable / timeout: don't block the app.
-         Explain plainly and fall back to a default city on first load,
-         so search and chips remain fully usable. */
-      const message =
-        error && error.code === error.PERMISSION_DENIED
-          ? "Location permission denied. Tap 📍 My Location and allow location to see your area's weather."
-          : "Could not get your current location. Tap 📍 My Location to try again.";
-      setStatus(message, true);
-      if (auto) loadDefaultCity(message);
-    },
-    { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
-  );
-}
-
-async function loadDefaultCity(message) {
-  try {
-    const place = await searchCity("Hyderabad");
-    const data = await fetchWeather(place.latitude, place.longitude);
-    render(place, data);
-    if (message) setStatus(message + " Showing Hyderabad for now — search any city above.", true);
-  } catch (_) {
-    /* Keep the location message already shown; search still works. */
-  }
-}
-
-if (locationBtn) {
-  locationBtn.addEventListener("click", () => loadCurrentLocation());
-}
-
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const city = input.value.trim();
-  if (!city) return;
-
-  setLoading(true);
-  setStatus("Loading weather for " + city + "…");
-  result.classList.add("hidden");
-
-  try {
-    const place = await searchCity(city);
-    const data = await fetchWeather(place.latitude, place.longitude);
-    render(place, data);
-    setStatus("");
-  } catch (error) {
-    setStatus(error.message || "Something went wrong. Please try again.", true);
-  } finally {
-    setLoading(false);
-  }
-});
-
-/* --- Quick city chips --- */
-document.querySelectorAll(".chip[data-city]").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    input.value = chip.dataset.city;
-    form.requestSubmit();
-  });
-});
-
-
-/* ===== Extra features: rain prediction, alerts, map, saved places,
-   recommendations, travel, farming, health ===== */
-let currentPlace = null;
-let currentOverlay = "rain";
-
-function windDirText(deg) {
-  if (deg == null || isNaN(deg)) return "—";
-  const dirs = ["N","NE","E","SE","S","SW","W","NW"];
-  return dirs[Math.round(deg / 45) % 8] + " (" + Math.round(deg) + "°)";
-}
-function uvText(uv) {
-  if (uv == null || isNaN(uv)) return "—";
-  const cat = uv < 3 ? "Low" : uv < 6 ? "Moderate" : uv < 8 ? "High" : uv < 11 ? "Very high" : "Extreme";
-  return Number(uv).toFixed(1) + " · " + cat;
-}
-function fmtTime(iso) {
-  if (!iso) return "—";
-  const h = Number(iso.slice(11, 13)), m = iso.slice(14, 16);
-  const suffix = h >= 12 ? "PM" : "AM";
-  return (h % 12 === 0 ? 12 : h % 12) + ":" + m + " " + suffix;
-}
-function setList(id, items) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.innerHTML = "";
-  items.forEach((t) => { const li = document.createElement("li"); li.textContent = t; el.appendChild(li); });
-}
-
-/* Pure helpers (also unit-tested with mock data) */
-function rainWindows(minutely, nowIso, hourlyProb) {
-  const windows = [15, 30, 60, 120];
-  const times = (minutely && minutely.time) || [];
-  const precip = (minutely && (minutely.precipitation || minutely.rain)) || [];
-  const upcoming = times.map((t, i) => ({ t, mm: precip[i] || 0 })).filter((x) => x.t >= nowIso);
-  return windows.map((mins) => {
-    const n = mins / 15;
-    const slice = upcoming.slice(0, n);
-    const mm = slice.reduce((s, x) => s + x.mm, 0);
-    let prob;
-    if (slice.length) {
-      prob = mm >= 2 ? 95 : mm >= 1 ? 90 : mm >= 0.5 ? 80 : mm >= 0.2 ? 65 : mm > 0 ? 45 : Math.min(hourlyProb || 0, 25);
-    } else {
-      prob = hourlyProb || 0; /* fallback: hourly probability */
-    }
-    return { mins, mm: Math.round(mm * 10) / 10, prob: Math.round(prob), hasData: slice.length > 0 };
-  });
-}
-function buildAlerts(data, ctx) {
-  const alerts = [];
-  const future = ctx.future || [];
-  const daily = data.daily, ti = ctx.todayIdx;
-  if (future.some((h) => [95,96,99].includes(h.code)) || [95,96,99].includes(data.current.weather_code))
-    alerts.push("⛈️ Thunderstorm expected in next 24 hours — bayata unte safe place ki vellu, chetla kinda nilabadaku.");
-  const maxHourRain = Math.max(0, ...future.map((h) => h.precip || 0));
-  const todayRain = daily.precipitation_sum ? daily.precipitation_sum[ti] : 0;
-  if (maxHourRain >= 7.6 || todayRain >= 64.5)
-    alerts.push("🌧️ Heavy rainfall alert — waterlogging undachu, travel careful ga cheyyi.");
-  const next3Rain = [0,1,2].reduce((s,k)=>s+((daily.precipitation_sum||[])[ti+k]||0),0);
-  if (todayRain >= 100 || next3Rain >= 180)
-    alerts.push("🌊 Flood risk high — low-lying areas avoid cheyyi. (Estimate only, official warning kosam local news chudu.)");
-  const maxTemp = daily.temperature_2m_max[ti];
-  const hotDays = [0,1,2].filter((k)=>(daily.temperature_2m_max[ti+k]||0) >= 40).length;
-  if (maxTemp >= 40 || hotDays >= 2)
-    alerts.push("🔥 Heatwave alert — " + Math.round(maxTemp) + "°C varaku vellachu. Water ekkuva tagu, afternoon bayataki vellaku.");
-  const maxGust = Math.max(data.current.wind_gusts_10m || 0, ...(future.map((h)=>h.gust||0)));
-  if (maxGust >= 60 || (data.current.wind_speed_10m||0) >= 40)
-    alerts.push("💨 Strong wind alert — gusts " + Math.round(maxGust) + " km/h varaku. Bike travel careful, loose items secure cheyyi.");
+/* Smart alerts from forecast slices. d:{hourlyCodes,hourlyRainMm,hourlyGust,
+   dailyMax,dailyRainMm,currentTemp} returns [{type,severity,title,detail}] */
+function buildAlerts(d){
+  const alerts=[];
+  const maxRainHour=Math.max(0,...(d.hourlyRainMm||[]));
+  const rain24=(d.hourlyRainMm||[]).slice(0,24).reduce((a,b)=>a+(b||0),0);
+  if(maxRainHour>=15) alerts.push({type:"heavyRain",severity:"red",title:"Heavy rainfall expected",
+    detail:"Up to "+round1(maxRainHour)+" mm in one hour in the next 24 h. Avoid waterlogged roads."});
+  else if(maxRainHour>=7.6||rain24>=35) alerts.push({type:"heavyRain",severity:"orange",title:"Heavy rain likely",
+    detail:"About "+round1(rain24)+" mm expected in 24 h. Carry an umbrella and plan extra travel time."});
+  if((d.hourlyCodes||[]).slice(0,24).some(c=>[95,96,99].includes(c)))
+    alerts.push({type:"thunderstorm",severity:"orange",title:"Thunderstorms in forecast",
+      detail:"Thunderstorm codes appear in the next 24 h. Stay indoors during lightning."});
+  const gust=Math.max(0,...(d.hourlyGust||[]).slice(0,24));
+  if(gust>=75) alerts.push({type:"wind",severity:"red",title:"Dangerous strong winds",
+    detail:"Gusts up to "+Math.round(gust)+" km/h. Secure loose objects; avoid two-wheelers on open roads."});
+  else if(gust>=55) alerts.push({type:"wind",severity:"yellow",title:"Strong winds",
+    detail:"Gusts up to "+Math.round(gust)+" km/h in the next 24 h."});
+  const tmax=Math.max(...(d.dailyMax||[-99]).slice(0,3));
+  if(tmax>=43) alerts.push({type:"heatwave",severity:"red",title:"Severe heatwave",
+    detail:"Up to "+round1(tmax)+"°C in the next 3 days. Hydrate, avoid midday sun."});
+  else if(tmax>=40) alerts.push({type:"heatwave",severity:"orange",title:"Heatwave conditions",
+    detail:"Up to "+round1(tmax)+"°C in the next 3 days. Carry water and use shade."});
+  const rain3=(d.dailyRainMm||[]).slice(0,3).reduce((a,b)=>a+(b||0),0);
+  if(rain3>=120) alerts.push({type:"flood",severity:"red",title:"Flood risk (estimate)",
+    detail:"About "+Math.round(rain3)+" mm rain in 3 days. Low-lying areas may flood — follow official warnings."});
+  else if(rain3>=70) alerts.push({type:"flood",severity:"yellow",title:"Waterlogging risk (estimate)",
+    detail:"About "+Math.round(rain3)+" mm rain in 3 days."});
+  if(d.currentTemp!=null && d.currentTemp<=2) alerts.push({type:"extremeTemp",severity:"yellow",
+    title:"Near-freezing temperature",detail:"Currently "+round1(d.currentTemp)+"°C. Dress warmly; watch for icy patches."});
   return alerts;
 }
+function clothingAdvice(temp, rainProb, windKmh){
+  let c = temp>=32?"Light cotton clothes, cap and sunglasses":
+          temp>=26?"T-shirt and light clothes":
+          temp>=20?"Light shirt; carry a thin layer for evening":
+          temp>=14?"Light jacket or sweater":
+          temp>=7?"Warm jacket and closed shoes":"Heavy winter clothing, gloves and cap";
+  if(rainProb>=40) c+=" + raincoat / waterproof shoes";
+  if(windKmh>=35) c+="; windproof layer recommended";
+  return c;
+}
+function umbrellaAdvice(prob, mm){
+  if(prob>=60||mm>=2) return ["☂️ Yes — carry an umbrella","Rain is likely; a sturdy umbrella or raincoat is worth it."];
+  if(prob>=30||mm>=0.3) return ["🌂 Carry a small umbrella","Rain is possible; a compact umbrella is a safe bet."];
+  return ["✅ No umbrella needed","Rain chance is low for now."];
+}
+const CROPS={
+  rice:{name:"Rice (paddy)",water:"high",note:"Standing water is normal; watch drainage before heavy rain."},
+  wheat:{name:"Wheat",water:"medium",note:"Avoid waterlogging; irrigate at crown-root and flowering stages."},
+  maize:{name:"Maize",water:"medium",note:"Sensitive to waterlogging in early stages; ensure drainage."},
+  cotton:{name:"Cotton",water:"medium",note:"Excess rain raises boll-rot risk; keep field drained."},
+  vegetables:{name:"Vegetables",water:"high",note:"Frequent light irrigation; humidity raises fungal-disease risk."},
+  generic:{name:"Generic crop",water:"medium",note:"Balance irrigation with forecast rain."}
+};
+function irrigationAdvice(cropKey, rainNext3, soilMoisture){
+  const crop=CROPS[cropKey]||CROPS.generic;
+  if(rainNext3>=25) return "Skip irrigation — about "+Math.round(rainNext3)+" mm rain expected in 3 days covers "+crop.name+" needs.";
+  if(rainNext3>=10) return "Delay irrigation 1–2 days — about "+Math.round(rainNext3)+" mm rain expected; recheck soil after rain.";
+  if(soilMoisture!=null && soilMoisture<0.15) return "Irrigate soon — topsoil looks dry (model estimate) and little rain is forecast.";
+  return "Normal irrigation schedule for "+crop.name+"; little rain forecast ("+Math.round(rainNext3)+" mm / 3 days).";
+}
+if(typeof module!=="undefined" && module.exports){
+  module.exports={condition,weatherKind,windDir,aqiCategory,uvCategory,rainIntensity,rainWindows,buildAlerts,clothingAdvice,umbrellaAdvice,irrigationAdvice,CROPS};
+}
 
-function renderExtra(place, data, ctx) {
-  currentPlace = place;
-  const current = data.current, daily = data.daily, ti = ctx.todayIdx;
-  const future = ctx.future || [];
-  // enrich future with gust/uv/humidity for alerts/travel
-  const hourly = data.hourly || {};
-  ctx.future.forEach((h) => {
-    const i = hourly.time ? hourly.time.indexOf(h.time) : -1;
-    if (i >= 0) {
-      h.gust = hourly.wind_gusts_10m ? hourly.wind_gusts_10m[i] : null;
-      h.uv = hourly.uv_index ? hourly.uv_index[i] : null;
-      h.humidity = hourly.relative_humidity_2m ? hourly.relative_humidity_2m[i] : null;
-      h.wind = hourly.wind_speed_10m ? hourly.wind_speed_10m[i] : null;
-      h.soil = hourly.soil_moisture_0_to_1cm ? hourly.soil_moisture_0_to_1cm[i] : null;
-    }
-  });
+/* ================= App ================= */
+if(typeof document!=="undefined"){
+const $=(id)=>document.getElementById(id);
+const esc=(s)=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store={
+  get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+};
+let settings=Object.assign({theme:"auto",tempUnit:"C",windUnit:"kmh",notifications:false},store.get("wm_settings",{}));
+let alertPrefs=Object.assign({heavyRain:true,thunderstorm:true,wind:true,heatwave:true,flood:true,extremeTemp:true},store.get("wm_alert_prefs",{}));
+let saved=store.get("wm_saved",[]);
+let place=null, wx=null, aq=null, rainMin=60, mapLayer="rain", deferredInstall=null, notifiedKeys=new Set();
 
-  const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-  set("minmax", Math.round(daily.temperature_2m_min[ti]) + "° / " + Math.round(daily.temperature_2m_max[ti]) + "°C");
-  const todayProb = daily.precipitation_probability_max ? daily.precipitation_probability_max[ti] : null;
-  set("rain-prob", todayProb == null ? "—" : todayProb + "%");
-  set("wind-dir", windDirText(current.wind_direction_10m));
-  set("uv", uvText(daily.uv_index_max ? daily.uv_index_max[ti] : null));
-  set("sunrise", fmtTime(daily.sunrise ? daily.sunrise[ti] : null));
-  set("sunset", fmtTime(daily.sunset ? daily.sunset[ti] : null));
+const fmtTemp=(c)=>c==null||isNaN(c)?"—":(settings.tempUnit==="F"?Math.round(c*9/5+32)+"°F":round1(c)+"°C");
+const fmtTemp0=(c)=>c==null||isNaN(c)?"—":(settings.tempUnit==="F"?Math.round(c*9/5+32)+"°":Math.round(c)+"°");
+const fmtWind=(k)=>k==null||isNaN(k)?"—":(settings.windUnit==="mph"?Math.round(k*0.621)+" mph":Math.round(k)+" km/h");
+const fmtTime=(iso)=>{if(!iso)return"—";const t=iso.split("T")[1]||"";let[h,m]=t.split(":").map(Number);
+  const ap=h>=12?"PM":"AM";h=h%12||12;return h+":"+(m<10?"0":"")+m+" "+ap};
+const fmtDay=(iso)=>{const d=new Date(iso+"T12:00:00");return d.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})};
+function setStatus(msg,err){const el=$("status");el.textContent=msg;el.className="status"+(err?" error":"")}
+async function fetchJson(url){const r=await fetch(url);if(!r.ok)throw new Error("Network error ("+r.status+")");return r.json()}
 
-  /* Alerts */
-  const alerts = buildAlerts(data, ctx);
-  const alertsBox = document.getElementById("alerts-box");
-  if (alertsBox) alertsBox.classList.toggle("hidden", alerts.length === 0);
-  setList("alerts", alerts);
-
-  /* AI rain prediction 15/30/60/120 */
-  const hourlyProb = future.length && future[0].rainProb != null ? future[0].rainProb : (todayProb || 0);
-  const wins = rainWindows(data.minutely_15, current.time || "", hourlyProb);
-  const rp = document.getElementById("rain-prediction");
-  if (rp) {
-    rp.innerHTML = "";
-    wins.forEach((w) => {
-      const d = document.createElement("div");
-      d.className = "info-tile";
-      const verdict = w.prob >= 60 ? "Varsham chance ekkuva 🌧️" : w.prob >= 35 ? "Chance undi 🌦️" : "Varsham chance takkuva ✅";
-      d.innerHTML = "<span>Next " + w.mins + " min</span><strong>" + w.prob + "% · " + verdict + "</strong>" +
-        (w.hasData ? '<span class="rain">' + w.mm + " mm expected</span>" : '<span class="rain">hourly estimate</span>');
-      rp.appendChild(d);
-    });
-  }
-
-  /* Hourly forecast next 24 */
-  const hf = document.getElementById("hourly-forecast");
-  if (hf) {
-    hf.innerHTML = "";
-    future.slice(0, 24).forEach((h) => {
-      const [, e] = condition(h.code);
-      const el = document.createElement("div");
-      el.className = "hour";
-      el.innerHTML = "<strong>" + fmtHour(h.time) + "</strong>" + '<span class="d-icon">' + e + "</span>" +
-        Number(h.temp).toFixed(0) + "°" + '<span class="rain">🌧️ ' + (h.rainProb == null ? "—" : h.rainProb + "%") + "</span>";
-      hf.appendChild(el);
-    });
-  }
-
-  /* Recommendations */
-  const feels = Math.round(current.apparent_temperature);
-  const uv = daily.uv_index_max ? daily.uv_index_max[ti] : null;
-  setList("recommendations", [
-    "👕 Clothes: " + (feels >= 34 ? "light cotton, loose clothes. Water bottle carry cheyyi." : feels >= 28 ? "light clothes saripothayi." : feels >= 21 ? "normal clothes comfortable." : feels >= 15 ? "light jacket / hoodie." : "warm jacket must."),
-    "☂️ Umbrella: " + (ctx.umbrellaNeeded ? "carry cheyyi." : ctx.umbrellaMaybe ? "small umbrella unte better." : "avasaram ledhu."),
-    "🏃 Outdoor: " + (ctx.rainingNow ? "varsham padutundi, indoor better." : feels >= 38 ? "heat ekkuva, morning/evening matrame bayataki vellu." : "bayata activities ki okay."),
-    uv != null && uv >= 6 ? "🧴 Sunscreen: UV " + Number(uv).toFixed(0) + " high — sunscreen + cap use cheyyi." : "🧴 Sunscreen: UV takkuva, avasaram lekapovachu.",
+async function geocode(city){
+  const geo=await fetchJson("https://geocoding-api.open-meteo.com/v1/search?name="+encodeURIComponent(city)+"&count=10&language=en&format=json");
+  if(!geo.results||!geo.results.length)throw new Error('City "'+city+'" not found. Check the spelling.');
+  const exact=geo.results.filter(r=>r.name&&r.name.toLowerCase()===city.toLowerCase());
+  const pool=exact.length?exact:geo.results;
+  const r=pool.slice().sort((a,b)=>(b.population||0)-(a.population||0))[0];
+  return {name:r.name,admin:r.admin1||"",country:r.country||"",lat:r.latitude,lon:r.longitude};
+}
+function forecastUrl(lat,lon){
+  return "https://api.open-meteo.com/v1/forecast?latitude="+lat+"&longitude="+lon+
+  "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m"+
+  "&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index,cloud_cover,soil_moisture_0_to_1cm"+
+  "&minutely_15=temperature_2m,precipitation,rain,weather_code"+
+  "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max"+
+  "&past_days=7&forecast_days=14&timezone=auto";
+}
+async function fetchAll(p){
+  const [w,a]=await Promise.allSettled([
+    fetchJson(forecastUrl(p.lat,p.lon)),
+    fetchJson("https://air-quality-api.open-meteo.com/v1/air-quality?latitude="+p.lat+"&longitude="+p.lon+
+      "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&hourly=us_aqi,pm2_5,pm10,grass_pollen,birch_pollen,ragweed_pollen&timezone=auto")
   ]);
-
-  /* Travel planner: score next 24h */
-  const scored = future.map((h) => ({
-    h, score: Math.abs(h.temp - 24) + (h.rainProb || 0) / 4 + Math.max(0, (h.gust || 0) - 30) / 2 + (RAIN_CODES.includes(h.code) ? 60 : 0),
-  })).sort((a, b) => a.score - b.score);
-  const best3 = scored.slice(0, 3).sort((a,b)=>a.h.time.localeCompare(b.h.time));
-  const worst = scored[scored.length - 1];
-  setList("travel", [
-    "✅ Best travel times: " + best3.map((x) => fmtHour(x.h.time) + (x.h.time.slice(0,10)!==ctx.todayStr?" tomorrow":"") + " (" + Math.round(x.h.temp) + "°C, rain " + (x.h.rainProb||0) + "%)").join(" · "),
-    worst ? "⚠️ Avoid if possible: " + fmtHour(worst.h.time) + " (" + Math.round(worst.h.temp) + "°C, rain " + (worst.h.rainProb||0) + "%)" : "⚠️ No risky time in next 24 hrs.",
-    (current.wind_speed_10m >= 30 ? "💨 Wind ekkuva undi — bike/highway travel careful." : "🛣️ Road weather normal ga undi."),
-  ]);
-
-  /* Farming */
-  const rain7 = Array.from({length:7},(_,k)=>(daily.precipitation_sum||[])[ti+k]||0).reduce((a,b)=>a+b,0);
-  const rain3 = Array.from({length:3},(_,k)=>(daily.precipitation_sum||[])[ti+k]||0).reduce((a,b)=>a+b,0);
-  const soil = future.find((h)=>h.soil!=null);
-  const maxT7 = Math.max(...Array.from({length:7},(_,k)=>daily.temperature_2m_max[ti+k]||0));
-  setList("farming", [
-    "🌧️ Next 7 days rain: " + rain7.toFixed(1) + " mm · next 3 days: " + rain3.toFixed(1) + " mm.",
-    "💧 Irrigation: " + (rain3 >= 20 ? "varsham vastundi, irrigation aapu / thagginchu." : rain3 >= 5 ? "koncham varsham undi, soil moisture chusi water ivvu." : "varsham takkuva — crop ki water ivvalsina avasaram undachu."),
-    soil ? "🌱 Soil moisture (top layer): " + Number(soil.soil).toFixed(2) + " m³/m³." : "🌱 Soil moisture data available ledhu ee area ki.",
-    "⚠️ Crop risk: " + (rain7 >= 100 ? "heavy rain — waterlogging / disease risk, drainage check cheyyi." : maxT7 >= 40 ? "heat stress risk — morning/evening irrigation better." : current.relative_humidity_2m >= 85 ? "humidity ekkuva — fungal disease risk, crop observe cheyyi." : "pedda risk em ledhu ippatiki."),
-  ]);
-
-  /* Health */
-  const air = data.airQuality;
-  const pollenVals = air ? ["alder_pollen","birch_pollen","grass_pollen","mugwort_pollen","olive_pollen","ragweed_pollen"].map((k)=>air[k]).filter((v)=>v!=null) : [];
-  const pollen = pollenVals.length ? Math.max(...pollenVals) : null;
-  setList("health", [
-    "🌫️ AQI: " + (air && air.us_aqi != null ? Math.round(air.us_aqi) + " — " + (air.us_aqi > 150 ? "bayata exercise avoid, mask must." : air.us_aqi > 100 ? "sensitive vallu mask vesukondi." : "outdoor okay.") : "data available ledhu."),
-    "🔥 Heat: feels like " + feels + "°C — " + (feels >= 38 ? "heatstroke risk, shade lo undu, water tagu." : feels >= 32 ? "water ekkuva tagu." : "normal."),
-    "☀️ UV: " + uvText(uv) + (uv != null && uv >= 6 ? " — sunscreen, cap, sunglasses." : "."),
-    pollen != null ? "🌼 Pollen: " + pollen.toFixed(0) + " grains/m³ — " + (pollen >= 50 ? "allergy unte mask / medicine ready ga unchu." : "takkuva undi.") : "🌼 Pollen: ee area ki data available ledhu (Europe matrame Open-Meteo pollen istundi).",
-  ]);
-
-  updateMap(place);
-  renderSaved();
+  if(w.status!=="fulfilled")throw w.reason;
+  return {wx:w.value, aq:a.status==="fulfilled"?a.value:null};
 }
-
-function updateMap(place) {
-  const lat = place.latitude, lon = place.longitude;
-  const frame = document.getElementById("weather-map");
-  const link = document.getElementById("map-link");
-  if (lat == null || lon == null) return;
-  const src = "https://embed.windy.com/embed2.html?lat=" + lat + "&lon=" + lon +
-    "&detailLat=" + lat + "&detailLon=" + lon + "&width=650&height=450&zoom=7&level=surface&overlay=" +
-    currentOverlay + "&product=ecmwf&menu=&message=true&marker=true&calendar=now&pressure=&type=map&location=coordinates&detail=&metricWind=km%2Fh&metricTemp=%C2%B0C&radarRange=-1";
-  if (frame) frame.src = src;
-  if (link) link.href = "https://www.windy.com/?" + currentOverlay + "," + lat + "," + lon + ",7";
-}
-document.querySelectorAll(".map-chip").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    currentOverlay = chip.dataset.overlay;
-    if (currentPlace) updateMap(currentPlace);
-  });
-});
-
-/* Saved locations (localStorage) */
-const SAVED_KEY = "weatherSavedLocations";
-function getSaved() { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch (_) { return []; } }
-function renderSaved() {
-  const box = document.getElementById("saved-locations");
-  if (!box) return;
-  const saved = getSaved();
-  box.innerHTML = saved.length ? "" : '<span class="section-note">No saved cities yet.</span>';
-  saved.forEach((s, idx) => {
-    const wrap = document.createElement("span");
-    wrap.className = "saved-item";
-    const btn = document.createElement("button");
-    btn.type = "button"; btn.className = "chip"; btn.textContent = "⭐ " + s.name;
-    btn.addEventListener("click", async () => {
-      setLoading(true); setStatus("Loading weather for " + s.name + "…");
-      try { render(s, await fetchWeather(s.latitude, s.longitude)); setStatus(""); }
-      catch (e) { setStatus(e.message || "Could not load weather.", true); }
-      finally { setLoading(false); }
-    });
-    const del = document.createElement("button");
-    del.type = "button"; del.className = "chip del-chip"; del.textContent = "✕"; del.title = "Remove " + s.name;
-    del.addEventListener("click", () => {
-      const list = getSaved(); list.splice(idx, 1);
-      localStorage.setItem(SAVED_KEY, JSON.stringify(list)); renderSaved();
-    });
-    wrap.appendChild(btn); wrap.appendChild(del); box.appendChild(wrap);
-  });
-}
-const saveBtn = document.getElementById("save-location-btn");
-if (saveBtn) saveBtn.addEventListener("click", () => {
-  if (!currentPlace || currentPlace.latitude == null) { setStatus("Munḍu oka city load cheyyi, tarvata save cheyyi.", true); return; }
-  const list = getSaved();
-  if (!list.some((s) => Math.abs(s.latitude-currentPlace.latitude)<0.01 && Math.abs(s.longitude-currentPlace.longitude)<0.01)) {
-    list.push({ name: currentPlace.name, admin1: currentPlace.admin1||"", country: currentPlace.country||"", latitude: currentPlace.latitude, longitude: currentPlace.longitude });
-    localStorage.setItem(SAVED_KEY, JSON.stringify(list));
+/* Index helpers: hourly/minutely arrays start 7 days in the past. */
+function nowHourIdx(){const t=wx.current.time.slice(0,13);let i=wx.hourly.time.findIndex(x=>x.slice(0,13)===t);
+  if(i<0)i=wx.hourly.time.findIndex(x=>x>wx.current.time);return Math.max(0,i)}
+function todayIdx(){const d=wx.current.time.slice(0,10);const i=wx.daily.time.indexOf(d);return i<0?7:i}
+function hourSlice(n){const i=nowHourIdx(),out=[];
+  for(let k=0;k<n&&i+k<wx.hourly.time.length;k++){const j=i+k;out.push({time:wx.hourly.time[j],
+    temp:wx.hourly.temperature_2m[j],code:wx.hourly.weather_code[j],
+    rainProb:wx.hourly.precipitation_probability?wx.hourly.precipitation_probability[j]:null,
+    rainMm:wx.hourly.precipitation[j],wind:wx.hourly.wind_speed_10m[j],gust:wx.hourly.wind_gusts_10m[j],
+    hum:wx.hourly.relative_humidity_2m[j],uv:wx.hourly.uv_index?wx.hourly.uv_index[j]:null,
+    cloud:wx.hourly.cloud_cover[j],vis:wx.hourly.visibility?wx.hourly.visibility[j]:null,
+    soil:wx.hourly.soil_moisture_0_to_1cm?wx.hourly.soil_moisture_0_to_1cm[j]:null})}return out}
+function rainSlots(){
+  if(wx.minutely_15&&wx.minutely_15.time){
+    const i=wx.minutely_15.time.findIndex(x=>x>=wx.current.time);
+    if(i>=0){const s=wx.minutely_15.precipitation.slice(i,i+16);
+      if(s.some(v=>v!=null))return{slots:s,source:"15-minute forecast"}}
   }
-  renderSaved(); setStatus("⭐ " + currentPlace.name + " saved.");
-});
-renderSaved();
-
-/* On first load, ask for location permission and show current
-   location weather automatically. If denied, Hyderabad is shown
-   as a fallback and search remains available. */
-loadCurrentLocation({ auto: true });
-
-/* --- PWA: install prompt + service worker --- */
-let deferredInstall = null;
-const installBtn = document.getElementById("installBtn");
-const installHint = document.getElementById("installHint");
-const installSteps = document.getElementById("installSteps");
-const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
-const ua = navigator.userAgent || "";
-const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const isAndroid = /Android/.test(ua);
-
-/* Install button is ALWAYS visible (unless already installed).
-   Chrome only fires beforeinstallprompt on Android/desktop when criteria
-   are met; iPhone Chrome can never install — Safari is required there. */
-function installInstructions() {
-  if (isIOS) {
-    return "iPhone lo Chrome nunchi install kadhu. <b>Safari</b> lo ee page open cheyyi → kinda <b>Share</b> (⬆) tap cheyyi → <b>Add to Home Screen</b> → <b>Add</b>. App icon home screen mida vastundi.";
-  }
-  if (isAndroid) {
-    return "Chrome lo paina <b>⋮ menu</b> tap cheyyi → <b>Install app</b> leda <b>Add to Home screen</b> → <b>Install</b>. Option kanipinchakapothe page refresh chesi koncham sepu wait cheyyi.";
-  }
-  return "Chrome address bar right side <b>install icon</b> (⬇) click cheyyi, leda ⋮ menu → <b>Cast, save and share</b> → <b>Install page as app</b>.";
+  /* Fallback: spread next hours' probability/mm into 15-min slots (labelled). */
+  const h=hourSlice(4),slots=[];
+  h.forEach(x=>{for(let k=0;k<4;k++)slots.push((x.rainMm||0)/4)});
+  return{slots,source:"hourly estimate (15-min data unavailable here)"};
 }
-if (installSteps) installSteps.innerHTML = installInstructions();
-if (isStandalone) {
-  if (installBtn) installBtn.hidden = true;
-  if (installHint) installHint.hidden = true;
-} else if (installBtn) {
-  installBtn.hidden = false;
+
+/* ---------- Canvas charts ---------- */
+function setupCanvas(cv){
+  const dpr=window.devicePixelRatio||1,w=cv.clientWidth||cv.parentElement.clientWidth||600,h=cv.height;
+  cv.width=w*dpr;cv.style.height=h+"px";const ctx=cv.getContext("2d");ctx.scale(dpr,dpr);
+  return{ctx,w,h};
 }
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  deferredInstall = e;
-  if (installBtn) installBtn.hidden = false;
-});
-if (installBtn) {
-  installBtn.addEventListener("click", async () => {
-    if (deferredInstall) {
-      deferredInstall.prompt();
-      const choice = await deferredInstall.userChoice;
-      deferredInstall = null;
-      if (choice && choice.outcome === "accepted") installBtn.hidden = true;
-    } else if (installHint) {
-      installHint.hidden = false;
-      installHint.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
+function chartColors(){return getComputedStyle(document.documentElement).getPropertyValue("--chart").trim()||"#e2e8f0"}
+function lineChart(cv,labels,series){
+  if(!cv||!labels.length)return;const{ctx,w,h}=setupCanvas(cv);
+  const pad={l:38,r:12,t:14,b:26},iw=w-pad.l-pad.r,ih=h-pad.t-pad.b;
+  const all=series.flatMap(s=>s.data).filter(v=>v!=null);
+  let min=Math.min(...all),max=Math.max(...all);if(min===max){min-=2;max+=2}
+  const X=i=>pad.l+iw*(labels.length===1?0.5:i/(labels.length-1)),Y=v=>pad.t+ih*(1-(v-min)/(max-min));
+  ctx.strokeStyle="rgba(148,163,184,.35)";ctx.fillStyle=chartColors();ctx.font="11px system-ui";ctx.lineWidth=1;
+  [min,(min+max)/2,max].forEach(v=>{ctx.beginPath();ctx.moveTo(pad.l,Y(v));ctx.lineTo(w-pad.r,Y(v));ctx.stroke();
+    ctx.fillText(Math.round(v)+"°",6,Y(v)+4)});
+  const step=Math.ceil(labels.length/8);
+  labels.forEach((l,i)=>{if(i%step===0)ctx.fillText(l,X(i)-14,h-8)});
+  series.forEach(s=>{
+    if(s.fill){ctx.beginPath();s.data.forEach((v,i)=>i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)));
+      ctx.lineTo(X(s.data.length-1),pad.t+ih);ctx.lineTo(X(0),pad.t+ih);ctx.closePath();
+      ctx.fillStyle=s.fill;ctx.fill()}
+    ctx.beginPath();ctx.strokeStyle=s.color;ctx.lineWidth=2.5;ctx.lineJoin="round";
+    s.data.forEach((v,i)=>{if(v==null)return;i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v))});ctx.stroke();
+    ctx.fillStyle=s.color;s.data.forEach((v,i)=>{if(v==null||i%step)return;
+      ctx.beginPath();ctx.arc(X(i),Y(v),3,0,7);ctx.fill()});
   });
 }
-window.addEventListener("appinstalled", () => {
-  if (installBtn) installBtn.hidden = true;
-  if (installHint) installHint.hidden = true;
-});
-
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+function barChart(cv,labels,values,color){
+  if(!cv||!labels.length)return;const{ctx,w,h}=setupCanvas(cv);
+  const pad={l:38,r:12,t:14,b:26},iw=w-pad.l-pad.r,ih=h-pad.t-pad.b;
+  const max=Math.max(1,...values),bw=iw/labels.length;
+  ctx.fillStyle=chartColors();ctx.font="11px system-ui";
+  ctx.fillText(round1(max)+" mm",4,pad.t+4);
+  values.forEach((v,i)=>{const bh=ih*(v/max);
+    ctx.fillStyle=color;ctx.beginPath();
+    ctx.roundRect(pad.l+i*bw+2,pad.t+ih-bh,Math.max(3,bw-5),bh,4);ctx.fill();
+    if(i%Math.ceil(labels.length/8)===0)ctx.fillStyle=chartColors(),ctx.fillText(labels[i],pad.l+i*bw,h-8),ctx.fillStyle=color;
   });
+}
+function ringSvg(pct){
+  const r=80,c=2*Math.PI*r,off=c*(1-clamp(pct,0,100)/100);
+  return '<svg width="190" height="190" viewBox="0 0 190 190">'+
+   '<circle cx="95" cy="95" r="'+r+'" fill="none" stroke="rgba(148,163,184,.3)" stroke-width="15"/>'+
+   '<circle cx="95" cy="95" r="'+r+'" fill="none" stroke="url(#rg)" stroke-width="15" stroke-linecap="round" '+
+   'stroke-dasharray="'+c+'" stroke-dashoffset="'+off+'" style="transition:stroke-dashoffset .8s"/>'+
+   '<defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38bdf8"/>'+
+   '<stop offset="1" stop-color="#e879f9"/></linearGradient></defs></svg>'+
+   '<div class="ring-center"><b>'+pct+'%</b><span>rain chance</span></div>';
+}
+const hourCard=(x,now)=>'<div class="hour-card'+(now?" now":"")+'"><div class="h-time">'+fmtTime(x.time)+'</div>'+
+  '<div class="h-icon">'+condition(x.code)[1]+'</div><div class="h-temp">'+fmtTemp0(x.temp)+'</div>'+
+  '<div class="h-rain">💧 '+(x.rainProb==null?"—":Math.round(x.rainProb)+"%")+'</div>'+
+  '<div class="h-wind">'+fmtWind(x.wind)+'</div></div>';
+
+/* ---------- Render: overview / hourly / daily ---------- */
+function renderOverview(){
+  const c=wx.current,ti=todayIdx(),[label,icon]=condition(c.weather_code);
+  document.body.dataset.weather=weatherKind(c.weather_code,c.is_day);
+  $("hero").innerHTML='<div><div class="place">📍 '+esc(place.name)+(place.admin?", "+esc(place.admin):"")+
+    (place.country?", "+esc(place.country):"")+' · '+esc(wx.timezone||"")+'</div>'+
+    '<div class="big-temp">'+fmtTemp(c.temperature_2m)+'</div><div class="cond">'+icon+" "+label+'</div>'+
+    '<div class="sub">Feels like '+fmtTemp(c.apparent_temperature)+' · H '+fmtTemp(wx.daily.temperature_2m_max[ti])+
+    ' / L '+fmtTemp(wx.daily.temperature_2m_min[ti])+'<br>Updated '+fmtTime(c.time)+' local · Live Open-Meteo data</div></div>'+
+    '<div class="hero-icon" aria-hidden="true">'+icon+'</div>';
+  const h0=hourSlice(1)[0]||{};
+  const tiles=[
+    ["💧 Humidity",Math.round(c.relative_humidity_2m)+"%","Relative humidity"],
+    ["🌬 Wind",fmtWind(c.wind_speed_10m),windDir(c.wind_direction_10m)+" · gusts "+fmtWind(c.wind_gusts_10m)],
+    ["🧭 Pressure",Math.round(c.pressure_msl)+" hPa","Mean sea level"],
+    ["👁 Visibility",h0.vis!=null?round1(h0.vis/1000)+" km":"—","Current hour"],
+    ["☀️ UV index",h0.uv!=null?round1(h0.uv):"—",uvCategory(h0.uv)],
+    ["☁️ Cloud cover",Math.round(c.cloud_cover)+"%","Sky covered"],
+    ["🌧 Rain chance",wx.daily.precipitation_probability_max[ti]!=null?Math.round(wx.daily.precipitation_probability_max[ti])+"%":"—","Today (max)"],
+    ["🌅 Sunrise / Sunset",fmtTime(wx.daily.sunrise[ti]),"Sunset "+fmtTime(wx.daily.sunset[ti])]
+  ];
+  $("tiles").innerHTML=tiles.map(t=>'<div class="tile"><div class="t-label">'+t[0]+'</div><div class="t-value">'+
+    t[1]+'</div><div class="t-note">'+t[2]+'</div></div>').join("");
+  const hrs=hourSlice(24);
+  $("overview-hourly").innerHTML=hrs.map((x,i)=>hourCard(x,i===0)).join("");
+  lineChart($("overview-chart"),hrs.map(x=>fmtTime(x.time)),
+    [{data:hrs.map(x=>settings.tempUnit==="F"?x.temp*9/5+32:x.temp),color:"#38bdf8",fill:"rgba(56,189,248,.18)"}]);
+  /* AI summary + history */
+  const rs=rainSlots(),rw=rainWindows(rs.slots),umb=umbrellaAdvice(rw[60].prob,rw[60].mm);
+  const cloudy=hrs.find(x=>x.cloud>=80),rainy=hrs.find(x=>(x.rainProb||0)>=50);
+  $("ai-summary").innerHTML=[
+    umb[0]+" — "+umb[1],
+    "👕 "+clothingAdvice(c.temperature_2m,rw[60].prob,c.wind_speed_10m),
+    cloudy?"☁️ Cloudy around "+fmtTime(cloudy.time)+".":"☁️ Mostly clear skies in the next 24 h.",
+    rainy?"🌧 Rain likely around "+fmtTime(rainy.time)+" ("+Math.round(rainy.rainProb)+"% chance).":"🌧 No strong rain signal in the next 24 h."
+  ].map(s=>'<div class="ai-line">'+esc(s)+'</div>').join("");
+  let hist="";
+  for(let i=ti-7;i<ti;i++){if(i<0)continue;
+    hist+='<div class="row-line"><span>'+fmtDay(wx.daily.time[i])+" "+condition(wx.daily.weather_code[i])[1]+
+    '</span><span>'+fmtTemp0(wx.daily.temperature_2m_min[i])+" – "+fmtTemp0(wx.daily.temperature_2m_max[i])+
+    ' · 🌧 '+round1(wx.daily.precipitation_sum[i]||0)+' mm</span></div>'}
+  $("history").innerHTML=hist||'<p class="muted">No history available.</p>';
+}
+function renderHourly(){
+  const hrs=hourSlice(24);
+  $("hourly-cards").innerHTML=hrs.map((x,i)=>hourCard(x,i===0)).join("");
+  lineChart($("hourly-chart"),hrs.map(x=>fmtTime(x.time)),[
+    {data:hrs.map(x=>settings.tempUnit==="F"?x.temp*9/5+32:x.temp),color:"#f59e0b",fill:"rgba(245,158,11,.16)"}]);
+  const today=wx.current.time.slice(0,10),out=[];
+  wx.hourly.time.forEach((t,j)=>{if(t.startsWith(today)&&t<=wx.current.time&&Number(t.slice(11,13))>=5)
+    out.push({time:t,temp:wx.hourly.temperature_2m[j],code:wx.hourly.weather_code[j],
+      rainProb:wx.hourly.precipitation_probability?wx.hourly.precipitation_probability[j]:null,
+      wind:wx.hourly.wind_speed_10m[j]})});
+  $("today-so-far").innerHTML=out.length?out.map((x,i)=>hourCard(x,i===out.length-1)).join(""):
+    '<p class="muted">No earlier hours yet today.</p>';
+}
+function renderDaily(){
+  const ti=todayIdx(),days=[];
+  for(let i=ti;i<Math.min(ti+14,wx.daily.time.length);i++)days.push(i);
+  const lo=Math.min(...days.map(i=>wx.daily.temperature_2m_min[i])),
+        hi=Math.max(...days.map(i=>wx.daily.temperature_2m_max[i])),span=Math.max(1,hi-lo);
+  $("daily-list").innerHTML=days.map(i=>{
+    const a=wx.daily.temperature_2m_min[i],b=wx.daily.temperature_2m_max[i];
+    return '<div class="day-row"><span>'+(i===ti?"Today":fmtDay(wx.daily.time[i]))+'</span><span style="font-size:1.4rem">'+
+      condition(wx.daily.weather_code[i])[1]+'</span><span class="temp-bar"><i style="left:'+
+      ((a-lo)/span*100)+'%;width:'+Math.max(6,(b-a)/span*100)+'%"></i></span><span>'+
+      fmtTemp0(a)+" – "+fmtTemp0(b)+'</span><span class="d-rain">💧 '+
+      (wx.daily.precipitation_probability_max[i]!=null?Math.round(wx.daily.precipitation_probability_max[i])+"%":"—")+
+      ' · '+round1(wx.daily.precipitation_sum[i]||0)+' mm</span></div>'}).join("");
+  lineChart($("daily-chart"),days.map(i=>fmtDay(wx.daily.time[i]).split(" ")[0]),[
+    {data:days.map(i=>settings.tempUnit==="F"?wx.daily.temperature_2m_max[i]*9/5+32:wx.daily.temperature_2m_max[i]),color:"#f97316"},
+    {data:days.map(i=>settings.tempUnit==="F"?wx.daily.temperature_2m_min[i]*9/5+32:wx.daily.temperature_2m_min[i]),color:"#38bdf8"}]);
+}
+/* ---------- Render: rain prediction ---------- */
+function renderRain(){
+  const rs=rainSlots(),rw=rainWindows(rs.slots),r=rw[rainMin];
+  $("rain-ring").innerHTML=ringSvg(r.prob);
+  const umb=umbrellaAdvice(r.prob,r.mm);
+  $("rain-details").innerHTML=
+    '<div class="row-line"><span>Window</span><b>Next '+rainMin+' minutes</b></div>'+
+    '<div class="row-line"><span>Expected rainfall</span><b>'+r.mm+' mm</b></div>'+
+    '<div class="row-line"><span>Intensity</span><b>'+r.intensity+'</b></div>'+
+    '<div class="row-line"><span>Confidence (estimate)</span><b>'+r.confidence+'%</b></div>'+
+    '<div class="meter"><i style="width:'+r.confidence+'%"></i></div>'+
+    '<div class="row-line"><span>Data source</span><b>'+esc(rs.source)+'</b></div>';
+  const labels=rs.slots.map((_,i)=>"+"+(i*15)+"m");
+  barChart($("rain-chart"),labels,rs.slots.map(v=>round1(v||0)),"#38bdf8");
+  $("rain-advice").innerHTML='<div class="ai-line">'+esc(umb[0]+" — "+umb[1])+'</div>'+
+    '<p class="muted">Experimental estimate from forecast precipitation, not a trained ML model and not radar nowcasting.</p>';
+}
+
+/* ---------- Alerts ---------- */
+const ALERT_LABELS={heavyRain:"Heavy rainfall",thunderstorm:"Thunderstorms",wind:"Strong winds",
+  heatwave:"Heatwaves",flood:"Flood risk",extremeTemp:"Extreme temperature"};
+function currentAlerts(){
+  const hrs=hourSlice(24),ti=todayIdx();
+  return buildAlerts({hourlyCodes:hrs.map(x=>x.code),hourlyRainMm:hrs.map(x=>x.rainMm),
+    hourlyGust:hrs.map(x=>x.gust),dailyMax:wx.daily.temperature_2m_max.slice(ti,ti+3),
+    dailyRainMm:wx.daily.precipitation_sum.slice(ti,ti+3),currentTemp:wx.current.temperature_2m})
+    .filter(a=>alertPrefs[a.type]!==false);
+}
+function renderAlerts(){
+  const alerts=currentAlerts();
+  const badge=$("alert-badge");badge.hidden=!alerts.length;badge.textContent=alerts.length;
+  $("alerts-list").innerHTML=alerts.length?alerts.map(a=>
+    '<div class="alert '+a.severity+'"><div class="sev">'+a.severity+' · '+esc(place.name)+'</div><b>'+
+    esc(a.title)+'</b><br>'+esc(a.detail)+'</div>').join(""):
+    '<div class="empty">✅ No active alerts for '+esc(place.name)+' based on current forecast thresholds.</div>';
+  $("alert-toggles").innerHTML=Object.keys(ALERT_LABELS).map(k=>
+    '<label class="switch"><input type="checkbox" data-alert="'+k+'" '+(alertPrefs[k]!==false?"checked":"")+'> '+
+    ALERT_LABELS[k]+'</label>').join("");
+  document.querySelectorAll("[data-alert]").forEach(cb=>cb.addEventListener("change",()=>{
+    alertPrefs[cb.dataset.alert]=cb.checked;store.set("wm_alert_prefs",alertPrefs);renderAlerts()}));
+  /* History (deduped by type+place+day) + optional notifications */
+  let hist=store.get("wm_alert_history",[]),changed=false;
+  const day=wx.current.time.slice(0,10);
+  alerts.forEach(a=>{const key=a.type+"|"+place.name+"|"+day;
+    if(!hist.some(h=>h.key===key)){hist.unshift({key,when:new Date().toISOString(),place:place.name,
+      severity:a.severity,title:a.title});changed=true}
+    if(settings.notifications&&a.severity==="red"&&"Notification"in window&&
+       Notification.permission==="granted"&&!notifiedKeys.has(key)){
+      notifiedKeys.add(key);try{new Notification("WeatherMind AI alert: "+a.title,{body:a.detail})}catch(e){}}
+  });
+  hist=hist.slice(0,50);if(changed)store.set("wm_alert_history",hist);
+  $("alert-history").innerHTML=hist.length?hist.map(h=>
+    '<div class="row-line"><span>'+esc(h.title)+' · '+esc(h.place)+'</span><span class="muted">'+
+    new Date(h.when).toLocaleString()+' · '+esc(h.severity)+'</span></div>').join(""):
+    '<p class="muted">No alerts recorded yet.</p>';
+}
+/* ---------- Recommendations ---------- */
+function bestOutdoorWindow(hrs){
+  let best=null;
+  hrs.slice(0,14).forEach(x=>{const score=Math.abs(x.temp-25)*2+(x.rainProb||0)*0.8+Math.max(0,x.wind-25);
+    if(!best||score<best.score)best={x,score}});
+  return best?best.x:null;
+}
+function renderRecommend(){
+  const c=wx.current,hrs=hourSlice(24),rs=rainSlots(),rw=rainWindows(rs.slots);
+  const umb=umbrellaAdvice(rw[120].prob,rw[120].mm),best=bestOutdoorWindow(hrs);
+  const uvMax=Math.max(0,...hrs.slice(0,12).map(x=>x.uv||0));
+  const outdoor=rw[120].prob>=60||c.wind_speed_10m>=45?"Not ideal — rain/wind expected":
+    c.temperature_2m>=38?"Avoid midday; go early morning or evening":"Suitable for outdoor activities";
+  const cards=[
+    ["👕","What to wear",clothingAdvice(c.temperature_2m,rw[120].prob,c.wind_speed_10m)],
+    ["☂️","Umbrella?",umb[0]+" — "+umb[1]],
+    ["🏃","Outdoor activities",outdoor+(best?". Best time: around "+fmtTime(best.time)+" ("+fmtTemp(best.temp)+", 💧 "+Math.round(best.rainProb||0)+"%).":"")],
+    ["🧴","Sun protection",uvMax>=6?"UV up to "+round1(uvMax)+" ("+uvCategory(uvMax)+") — sunscreen, cap and sunglasses.":
+      "UV up to "+round1(uvMax)+" ("+uvCategory(uvMax)+") — normal protection is enough."],
+    ["💧","Hydration",c.temperature_2m>=33?"Hot day — drink water every 30–45 minutes outdoors.":
+      c.temperature_2m>=28?"Warm — carry a water bottle.":"Normal hydration; keep water handy."],
+    ["✦","Daily suggestion",(rainy=>rainy?"Plan indoor backup around "+fmtTime(rainy.time)+".":
+      "No strong rain signal today — good day to plan outdoor work.")(hrs.find(x=>(x.rainProb||0)>=60))]
+  ];
+  $("rec-cards").innerHTML=cards.map(x=>'<article class="rec"><div class="r-icon">'+x[0]+'</div><h3>'+
+    x[1]+'</h3><p>'+esc(x[2])+'</p></article>').join("");
+}
+/* ---------- Farming ---------- */
+function renderFarming(){
+  const ti=todayIdx(),cropKey=$("crop-select").value,crop=CROPS[cropKey];
+  const rain3=wx.daily.precipitation_sum.slice(ti,ti+3).reduce((a,b)=>a+(b||0),0);
+  const rain7=wx.daily.precipitation_sum.slice(ti,ti+7).reduce((a,b)=>a+(b||0),0);
+  const h0=hourSlice(1)[0]||{},hum=wx.current.relative_humidity_2m;
+  const tmax=Math.max(...wx.daily.temperature_2m_max.slice(ti,ti+3));
+  const risks=[];
+  if(rain3>=60)risks.push("Waterlogging / flood risk from heavy rain");
+  if(tmax>=40)risks.push("Heat stress on crop");
+  if(hum>=85)risks.push("High humidity — fungal disease risk");
+  if(rain7<2&&tmax>=36)risks.push("Drought stress building");
+  const cards=[
+    ["🌾",crop.name,crop.note+" Water need: "+crop.water+"."],
+    ["🌧","Rainfall forecast","Next 3 days: "+round1(rain3)+" mm · Next 7 days: "+round1(rain7)+" mm."],
+    ["💦","Irrigation",irrigationAdvice(cropKey,rain3,h0.soil)],
+    ["🌱","Soil moisture (model)",h0.soil!=null?round1(h0.soil*100)+"% volumetric (0–1 cm estimate, not a sensor).":"Unavailable."],
+    ["🌡","Temp & humidity",fmtTemp(wx.current.temperature_2m)+" · humidity "+Math.round(hum)+"% · 3-day max "+fmtTemp(tmax)+"."],
+    ["⚠","Crop-weather risks",risks.length?risks.join("; ")+".":"No major crop-weather risk in the next 3 days."]
+  ];
+  $("farm-cards").innerHTML=cards.map(x=>'<article class="rec"><div class="r-icon">'+x[0]+'</div><h3>'+
+    x[1]+'</h3><p>'+esc(x[2])+'</p></article>').join("");
+}
+/* ---------- Health ---------- */
+function renderHealth(){
+  const a=aq&&aq.current?aq.current:null,hrs=hourSlice(12);
+  const uvMax=Math.max(0,...hrs.map(x=>x.uv||0));
+  const [aqiLabel,aqiIcon]=aqiCategory(a?a.us_aqi:null);
+  let pollen=null;
+  if(aq&&aq.hourly){const idx=Math.max(0,aq.hourly.time.findIndex(t=>t>=wx.current.time));
+    const vals=["grass_pollen","birch_pollen","ragweed_pollen"].map(k=>aq.hourly[k]?aq.hourly[k][idx]:null)
+      .filter(v=>v!=null);if(vals.length)pollen=Math.max(...vals)}
+  const t=wx.current.temperature_2m;
+  const cards=[
+    [aqiIcon,"Air quality (US AQI)",'<span class="r-big">'+(a&&a.us_aqi!=null?Math.round(a.us_aqi):"—")+"</span><br>"+aqiLabel],
+    ["🌫","PM2.5 / PM10",a?("PM2.5 "+round1(a.pm2_5||0)+" µg/m³ · PM10 "+round1(a.pm10||0)+" µg/m³"):"Air-quality data unavailable right now."],
+    ["☀️","UV index","Up to "+round1(uvMax)+" today ("+uvCategory(uvMax)+"). "+
+      (uvMax>=6?"Use sunscreen, cap and shade at midday.":"Normal sun protection is enough.")],
+    ["🌼","Pollen",pollen!=null?round1(pollen)+" grains/m³ (max of grass/birch/ragweed).":
+      "Unavailable here — source pollen data covers Europe only."],
+    ["🥵","Heat exposure",fmtTemp(t)+" (feels "+fmtTemp(wx.current.apparent_temperature)+"). "+
+      (t>=38?"High heat risk — avoid exertion at midday, hydrate often.":
+       t>=33?"Warm — take shade breaks and drink water.":"Comfortable heat level.")],
+    ["🏃","Outdoor activity",(a&&a.us_aqi>150)?"Avoid outdoor exercise — air quality is poor; wear a mask if going out.":
+      (a&&a.us_aqi>100)?"Sensitive people should reduce long outdoor exertion.":
+      "Air quality allows normal outdoor activity."]
+  ];
+  $("health-cards").innerHTML=cards.map(x=>'<article class="rec"><div class="r-icon">'+x[0]+'</div><h3>'+
+    x[1]+'</h3><p>'+x[2]+'</p></article>').join("");
+}
+/* ---------- Maps ---------- */
+function renderMap(){
+  const url="https://embed.windy.com/embed2.html?lat="+place.lat+"&lon="+place.lon+
+    "&detailLat="+place.lat+"&detailLon="+place.lon+"&zoom=7&level=surface&overlay="+mapLayer+
+    "&product=ecmwf&menu=&message=true&marker=true&calendar=now&pressure=true&type=map&location=coordinates"+
+    "&detail=&metricWind=km%2Fh&metricTemp=%C2%B0C&radarRange=-1";
+  if($("windy-frame").src!==url)$("windy-frame").src=url;
+  $("windy-link").href="https://www.windy.com/?"+mapLayer+","+place.lat+","+place.lon+",7";
+}
+/* ---------- Saved locations ---------- */
+async function renderSaved(){
+  $("saved-list").innerHTML=saved.length?saved.map((s,i)=>
+    '<div class="saved-item"><b>★ '+esc(s.name)+(s.country?", "+esc(s.country):"")+'</b>'+
+    '<button class="btn sm" data-load-saved="'+i+'">View</button>'+
+    '<button class="btn sm" data-del-saved="'+i+'">✕ Remove</button></div>').join(""):
+    '<div class="empty">No saved locations yet. Search a city, then tap “Save current location”.</div>';
+  document.querySelectorAll("[data-load-saved]").forEach(b=>b.onclick=()=>loadPlace(saved[+b.dataset.loadSaved]));
+  document.querySelectorAll("[data-del-saved]").forEach(b=>b.onclick=()=>{
+    saved.splice(+b.dataset.delSaved,1);store.set("wm_saved",saved);renderSaved()});
+  if(!saved.length){$("compare").innerHTML='<p class="muted">Save 2+ locations to compare live weather.</p>';return}
+  $("compare").innerHTML='<p class="muted">Loading live comparison…</p>';
+  const rows=await Promise.all(saved.map(async s=>{
+    try{const d=await fetchJson("https://api.open-meteo.com/v1/forecast?latitude="+s.lat+"&longitude="+s.lon+
+      "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto");
+      const c=d.current;return"<tr><td>★ "+esc(s.name)+"</td><td>"+condition(c.weather_code)[1]+" "+
+        condition(c.weather_code)[0]+"</td><td>"+fmtTemp(c.temperature_2m)+"</td><td>"+
+        Math.round(c.relative_humidity_2m)+"%</td><td>"+fmtWind(c.wind_speed_10m)+"</td></tr>"}
+    catch(e){return"<tr><td>★ "+esc(s.name)+"</td><td colspan='4'>Unavailable</td></tr>"}}));
+  $("compare").innerHTML='<table class="compare"><tr><th>Location</th><th>Condition</th><th>Temp</th><th>Humidity</th><th>Wind</th></tr>'+
+    rows.join("")+"</table>";
+}
+
+/* ---------- Travel planner ---------- */
+function hourAt(data,date,time){
+  const key=date+"T"+time.slice(0,2);let i=data.hourly.time.findIndex(t=>t.slice(0,13)===key);
+  if(i<0)i=data.hourly.time.findIndex(t=>t>date+"T"+time);
+  if(i<0)return null;
+  return{time:data.hourly.time[i],temp:data.hourly.temperature_2m[i],code:data.hourly.weather_code[i],
+    rainProb:data.hourly.precipitation_probability?data.hourly.precipitation_probability[i]:null,
+    wind:data.hourly.wind_speed_10m[i],gust:data.hourly.wind_gusts_10m[i]};
+}
+const travelScore=x=>x?(x.rainProb||0)*1.2+Math.max(0,x.wind-30)*1.5+Math.max(0,x.temp-36)*6+Math.max(0,8-x.temp)*2:999;
+async function planTravel(ev){
+  ev.preventDefault();
+  const from=$("travel-from").value.trim(),to=$("travel-to").value.trim(),
+        date=$("travel-date").value,time=$("travel-time").value||"08:00",
+        dur=clamp(Number($("travel-duration").value)||6,1,48);
+  const st=$("travel-status");st.textContent="Fetching live route weather…";st.className="status";
+  try{
+    const [a,b]=await Promise.all([geocode(from),geocode(to)]);
+    const mid={name:"Mid-route",lat:(a.lat+b.lat)/2,lon:(a.lon+b.lon)/2};
+    const [da,dm,db]=await Promise.all([a,mid,b].map(p=>fetchJson(forecastUrl(p.lat,p.lon))));
+    const depHour=Number(time.slice(0,2));
+    const at=(data,addH)=>{const d=new Date(date+"T00:00:00");d.setHours(depHour+addH);
+      const ds=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+      return hourAt(data,ds,String(d.getHours()).padStart(2,"0")+":00")};
+    const points=[[a.name,at(da,0)],["Mid-route",at(dm,Math.round(dur/2))],[b.name,at(db,dur)]];
+    if(points.some(p=>!p[1]))throw new Error("Date is outside the 14-day forecast range.");
+    /* Alternative departure times: scan -4h..+8h on route-average score */
+    const alts=[];
+    for(let s=-4;s<=8;s+=2){const xs=[at(da,s),at(dm,s+Math.round(dur/2)),at(db,s+dur)];
+      if(xs.every(Boolean))alts.push({shift:s,score:xs.reduce((t,x)=>t+travelScore(x),0)/3,
+        label:fmtTime(xs[0].time)})}
+    alts.sort((x,y)=>x.score-y.score);
+    const risks=[];
+    points.forEach(([n,x])=>{if((x.rainProb||0)>=60)risks.push("Heavy rain chance near "+n);
+      if(x.gust>=60)risks.push("Strong gusts near "+n);if(x.temp>=40)risks.push("Extreme heat near "+n);
+      if([95,96,99].includes(x.code))risks.push("Thunderstorm near "+n)});
+    st.textContent="Route weather for "+a.name+" → "+b.name+" on "+fmtDay(date)+".";
+    $("travel-result").innerHTML='<div class="route-points">'+points.map(([n,x])=>
+      '<article class="rec"><div class="r-icon">'+condition(x.code)[1]+'</div><h3>'+esc(n)+'</h3><p>'+
+      fmtTime(x.time)+" · "+condition(x.code)[0]+"<br>"+fmtTemp(x.temp)+" · 💧 "+Math.round(x.rainProb||0)+
+      "% rain<br>Wind "+fmtWind(x.wind)+" (gusts "+fmtWind(x.gust)+")</p></article>").join("")+"</div>"+
+      '<div class="ai-line">🧳 Recommended departure: <b>'+(alts[0]?alts[0].label:"—")+
+      '</b> (lowest rain/heat/wind risk). Alternatives: '+
+      alts.slice(1,4).map(x=>x.label).join(", ")+'.</div>'+
+      '<div class="ai-line">'+(risks.length?"⚠ Risks: "+esc(risks.join("; "))+".":
+      "✅ No major weather risks on this route at the chosen time.")+'</div>'+
+      '<p class="muted">Mid-route weather uses the geographic midpoint forecast — an estimate, not road-level data. '+
+      '<a href="https://www.windy.com/?rain,'+mid.lat+","+mid.lon+',6" target="_blank" rel="noopener">View route area on weather map ↗</a></p>';
+  }catch(e){st.textContent=e.message;st.className="status error"}
+}
+/* ---------- Load + render all ---------- */
+function renderAll(){
+  renderOverview();renderRain();renderHourly();renderDaily();renderAlerts();
+  renderRecommend();renderFarming();renderHealth();renderMap();
+}
+async function loadPlace(p){
+  place=p;$("loading").hidden=false;setStatus("Loading live weather for "+p.name+"…");
+  try{
+    const d=await fetchAll(p);wx=d.wx;aq=d.aq;renderAll();renderSaved();
+    setStatus("Live weather for "+p.name+" · updated "+fmtTime(wx.current.time)+" ("+(wx.timezone||"local")+")");
+  }catch(e){setStatus("Could not load weather: "+e.message,true)}
+  finally{$("loading").hidden=true}
+}
+async function loadCity(city){
+  $("loading").hidden=false;
+  try{await loadPlace(await geocode(city))}
+  catch(e){setStatus(e.message,true);$("loading").hidden=true}
+}
+function loadCurrentLocation(fallback){
+  if(!navigator.geolocation){if(fallback)loadCity("Hyderabad");return}
+  setStatus("Detecting your location…");
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    const lat=pos.coords.latitude,lon=pos.coords.longitude;let name="My Location",admin="",country="";
+    try{const r=await fetchJson("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="+lat+
+      "&longitude="+lon+"&localityLanguage=en");
+      name=r.city||r.locality||name;admin=r.principalSubdivision||"";country=r.countryName||""}catch(e){}
+    loadPlace({name,admin,country,lat,lon});
+  },()=>{setStatus("Location permission denied — showing Hyderabad. Search any city above.",true);
+    if(fallback)loadCity("Hyderabad")},{timeout:7000,maximumAge:300000});
+}
+/* ---------- Navigation / theme / settings ---------- */
+function showSection(name){
+  document.querySelectorAll(".page").forEach(s=>s.classList.toggle("active",s.id==="sec-"+name));
+  document.querySelectorAll("#main-nav button").forEach(b=>b.classList.toggle("active",b.dataset.section===name));
+  document.body.classList.remove("nav-open");$("scrim").hidden=true;
+  try{history.replaceState(null,"","#"+name)}catch(e){}
+  if(wx&&(name==="overview"||name==="hourly"||name==="daily"||name==="rain"))renderAll();
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+function applyTheme(){
+  const dark=settings.theme==="dark"||(settings.theme==="auto"&&
+    window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme=dark?"dark":"light";
+  document.querySelector('meta[name="theme-color"]').content=dark?"#0b1226":"#bae6fd";
+}
+function saveSettings(){store.set("wm_settings",settings);applyTheme();if(wx)renderAll()}
+function initSettings(){
+  $("set-theme").value=settings.theme;$("set-temp-unit").value=settings.tempUnit;
+  $("set-wind-unit").value=settings.windUnit;$("set-notifications").checked=!!settings.notifications;
+  $("set-theme").onchange=e=>{settings.theme=e.target.value;saveSettings()};
+  $("set-temp-unit").onchange=e=>{settings.tempUnit=e.target.value;saveSettings()};
+  $("set-wind-unit").onchange=e=>{settings.windUnit=e.target.value;saveSettings()};
+  $("set-notifications").onchange=async e=>{
+    settings.notifications=e.target.checked;
+    if(settings.notifications&&"Notification"in window&&Notification.permission==="default")
+      await Notification.requestPermission();
+    saveSettings()};
+  $("theme-btn").onclick=()=>{
+    settings.theme=document.documentElement.dataset.theme==="dark"?"light":"dark";
+    $("set-theme").value=settings.theme;saveSettings()};
+}
+/* ---------- Install (PWA) ---------- */
+function installHint(){
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+  return ios?"iPhone: open this link in Safari → Share → Add to Home Screen.":
+    "Chrome menu (⋮) → Install app / Add to Home screen.";
+}
+async function doInstall(){
+  if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;return}
+  const h=$("install-hint");h.hidden=false;h.textContent=installHint();
+  showSection("settings");
+}
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e});
+/* ---------- Init ---------- */
+document.addEventListener("DOMContentLoaded",()=>{
+  applyTheme();initSettings();
+  const quick=["Hyderabad","Varanasi","Bengaluru","Chennai","Delhi","Mumbai"];
+  $("quick-cities").innerHTML=quick.map(c=>'<button data-city="'+c+'">'+c+"</button>").join("");
+  document.querySelectorAll("[data-city]").forEach(b=>b.onclick=()=>loadCity(b.dataset.city));
+  document.querySelectorAll("#main-nav button").forEach(b=>b.onclick=()=>showSection(b.dataset.section));
+  $("collapse-btn").onclick=()=>document.body.classList.toggle("collapsed");
+  $("menu-btn").onclick=()=>{document.body.classList.add("nav-open");$("scrim").hidden=false};
+  $("scrim").onclick=()=>{document.body.classList.remove("nav-open");$("scrim").hidden=true};
+  $("search-form").addEventListener("submit",e=>{e.preventDefault();
+    const v=$("city-input").value.trim();if(v)loadCity(v)});
+  $("location-btn").onclick=()=>loadCurrentLocation(false);
+  document.querySelectorAll("#rain-windows button").forEach(b=>b.onclick=()=>{
+    rainMin=Number(b.dataset.min);
+    document.querySelectorAll("#rain-windows button").forEach(x=>x.classList.toggle("active",x===b));
+    if(wx)renderRain()});
+  document.querySelectorAll("#map-layers button").forEach(b=>b.onclick=()=>{
+    mapLayer=b.dataset.layer;
+    document.querySelectorAll("#map-layers button").forEach(x=>x.classList.toggle("active",x===b));
+    if(place)renderMap()});
+  $("crop-select").onchange=()=>{if(wx)renderFarming()};
+  $("travel-form").addEventListener("submit",planTravel);
+  $("travel-date").value=new Date().toISOString().slice(0,10);
+  $("save-current").onclick=()=>{
+    if(!place)return;
+    if(!saved.some(s=>Math.abs(s.lat-place.lat)<0.01&&Math.abs(s.lon-place.lon)<0.01)){
+      saved.push({name:place.name,country:place.country||"",lat:place.lat,lon:place.lon});
+      store.set("wm_saved",saved)}
+    renderSaved()};
+  $("clear-history").onclick=()=>{store.set("wm_alert_history",[]);if(wx)renderAlerts()};
+  $("install-btn").onclick=doInstall;$("install-btn-2").onclick=doInstall;
+  const start=(location.hash||"").slice(1);
+  if(start&&$("sec-"+start))showSection(start);
+  loadCurrentLocation(true);
+  if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+});
 }

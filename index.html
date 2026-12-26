@@ -1,136 +1,187 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Weather App — Live Weather &amp; Forecast</title>
-<meta name="description" content="Search any city for live weather and a 5-day forecast, right on your phone.">
-<meta name="theme-color" content="#0369a1">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Weather">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WeatherMind AI — AI Weather Intelligence</title>
+<meta name="description" content="WeatherMind AI: live weather, experimental rain prediction, smart alerts, travel planner, farming and health assistant. Live data from Open-Meteo.">
+<meta name="theme-color" content="#0b1226">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<header class="topbar">
-  <div class="wrap topbar-in">
-    <div class="logo">🌤️ Weather<span>App</span></div>
-    <button type="button" id="installBtn" class="install-btn">⬇ Install app</button>
-    <a class="gh" href="https://github.com/shashibanoth868-dot/weather-app" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</header>
-
-<main class="wrap app">
-  <section class="hero">
-    <h1>Live weather, any city</h1>
-    <p>Your current location weather loads automatically. Or search any city for temperature, rain prediction, alerts, air quality, maps and 14-day forecast.</p>
-  </section>
-
-  <section class="card search-card">
-    <form id="search-form" class="search">
-      <input id="city-input" type="text" placeholder="Enter city name, e.g. Hyderabad" autocomplete="off" enterkeyhint="search" required>
-      <button type="submit" id="search-btn">Search</button>
-    </form>
-    <button type="button" id="location-btn" class="location-btn">📍 My Location</button>
-    <div class="chips">
-      <button type="button" class="chip" data-city="Hyderabad">Hyderabad</button>
-      <button type="button" class="chip" data-city="Varanasi">Varanasi</button>
-      <button type="button" class="chip" data-city="Bengaluru">Bengaluru</button>
-      <button type="button" class="chip" data-city="Chennai">Chennai</button>
-      <button type="button" class="chip" data-city="Delhi">Delhi</button>
+<body data-weather="cloudy">
+<div class="bg" aria-hidden="true"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="rain-layer" id="rain-layer"></div></div>
+<div class="app">
+  <aside class="sidebar glass" id="sidebar">
+    <div class="brand"><span class="brand-mark">◈</span><span class="brand-text">WeatherMind <b>AI</b></span>
+      <button class="icon-btn collapse-btn" id="collapse-btn" aria-label="Collapse sidebar">‹</button></div>
+    <nav class="nav" id="main-nav" aria-label="Main">
+      <button data-section="overview" class="active"><span>◎</span>Overview</button>
+      <button data-section="rain"><span>🌧</span>AI Rain Prediction</button>
+      <button data-section="hourly"><span>◷</span>Hourly Forecast</button>
+      <button data-section="daily"><span>▦</span>14-Day Forecast</button>
+      <button data-section="alerts"><span>⚠</span>Smart Alerts <em class="badge" id="alert-badge" hidden>0</em></button>
+      <button data-section="recommend"><span>✦</span>AI Recommendations</button>
+      <button data-section="travel"><span>➤</span>Travel Planner</button>
+      <button data-section="farming"><span>🌾</span>Farming Assistant</button>
+      <button data-section="health"><span>♥</span>Health &amp; AQI</button>
+      <button data-section="maps"><span>🗺</span>Weather Maps</button>
+      <button data-section="saved"><span>★</span>Saved Locations</button>
+      <button data-section="settings"><span>⚙</span>Settings</button>
+    </nav>
+    <div class="side-foot">
+      <p class="honest">Live data: Open-Meteo.<br>“AI” = experimental rule-based estimates, <b>not</b> a trained ML model.</p>
+      <button class="btn ghost" id="install-btn">⬇ Install app</button>
+      <p class="install-hint" id="install-hint" hidden></p>
     </div>
-    <div class="saved-box">
-      <div class="saved-head"><strong>⭐ Saved locations</strong><button type="button" id="save-location-btn" class="mini-btn">Save current</button></div>
-      <div id="saved-locations" class="chips saved-chips"><span class="section-note">No saved cities yet.</span></div>
-    </div>
-    <div id="installHint" class="install-hint" hidden>
-      <p><b>Install cheyyali ante:</b></p>
-      <p id="installSteps"></p>
-    </div>
-    <p id="status" class="status" aria-live="polite"></p>
-  </section>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+  <main class="main">
+    <header class="topbar glass">
+      <button class="icon-btn menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+      <form class="search" id="search-form" role="search">
+        <span aria-hidden="true">⌕</span>
+        <input id="city-input" type="search" placeholder="Search city… (e.g. Hyderabad)" autocomplete="off" aria-label="Search city">
+        <button class="btn primary sm" id="search-btn" type="submit">Search</button>
+      </form>
+      <button class="btn ghost sm" id="location-btn" title="Use my current location">📍 <span class="hide-sm">My Location</span></button>
+      <button class="icon-btn" id="theme-btn" aria-label="Toggle light / dark mode" title="Light / dark">◐</button>
+    </header>
+    <div class="quick" id="quick-cities" aria-label="Quick cities"></div>
+    <p class="status" id="status" role="status">Loading live weather…</p>
+    <div class="loading" id="loading" hidden><div class="spinner"></div><p>Fetching live Open-Meteo data…</p></div>
 
-  <section id="result" class="card hidden">
-    <h2 id="place"></h2>
-    <div class="temp-row">
-      <span id="icon" class="icon"></span>
-      <span id="temperature" class="temperature"></span>
-    </div>
-    <p id="condition" class="condition"></p>
-    <p id="updated" class="updated"></p>
-    <div class="details">
-      <div><span>Humidity</span><strong id="humidity"></strong></div>
-      <div><span>Wind</span><strong id="wind"></strong></div>
-      <div><span>Feels like</span><strong id="feels"></strong></div>
-      <div><span>Today min / max</span><strong id="minmax"></strong></div>
-      <div><span>Rain probability</span><strong id="rain-prob"></strong></div>
-      <div><span>Wind direction</span><strong id="wind-dir"></strong></div>
-      <div><span>UV index (max)</span><strong id="uv"></strong></div>
-      <div><span>Sunrise</span><strong id="sunrise"></strong></div>
-      <div><span>Sunset</span><strong id="sunset"></strong></div>
-    </div>
+    <section class="page active" id="sec-overview">
+      <div class="hero glass" id="hero"></div>
+      <div class="tiles" id="tiles"></div>
+      <div class="grid2">
+        <article class="card glass"><h2>Next 24 hours</h2><div class="hourly-row" id="overview-hourly"></div>
+          <canvas class="chart" id="overview-chart" height="180"></canvas></article>
+        <article class="card glass"><h2>✦ AI Summary <small class="tag">experimental</small></h2><div id="ai-summary"></div>
+          <h3>Last 7 days</h3><div id="history"></div></article>
+      </div>
+    </section>
 
-    <div id="alerts-box" class="alerts-box hidden"><h3>⚠️ Smart Weather Alerts</h3><ul id="alerts" class="advice"></ul></div>
+    <section class="page" id="sec-rain">
+      <article class="card glass">
+        <h2>🌧 AI Rain Prediction <small class="tag warn">experimental estimate — not a trained ML model</small></h2>
+        <p class="muted">Derived live from Open-Meteo 15-minute precipitation forecast (hourly probability fallback where 15-min data is unavailable). Separate from the forecast elsewhere in the app.</p>
+        <div class="seg" id="rain-windows" aria-label="Rain prediction window">
+          <button data-min="15">15 min</button><button data-min="30">30 min</button>
+          <button data-min="60" class="active">60 min</button><button data-min="120">120 min</button>
+        </div>
+        <div class="rain-wrap"><div class="ring-box" id="rain-ring"></div><div id="rain-details" class="rain-details"></div></div>
+        <h3>Rain timeline (next 4 hours)</h3>
+        <canvas class="chart" id="rain-chart" height="200"></canvas>
+        <div id="rain-advice"></div>
+      </article>
+    </section>
 
-    <h3>🌧️ AI Rain Prediction</h3>
-    <div id="rain-prediction" class="info-grid rain-grid"></div>
-    <p class="section-note">Estimate from 15-minute forecast data (where available) + hourly rain probability. Not a guarantee.</p>
+    <section class="page" id="sec-hourly">
+      <article class="card glass"><h2>◷ Hourly Forecast — next 24 hours</h2>
+        <div class="hourly-row big" id="hourly-cards"></div>
+        <canvas class="chart" id="hourly-chart" height="220"></canvas>
+        <h3>Today, morning → now</h3><div class="hourly-row" id="today-so-far"></div>
+      </article>
+    </section>
 
-    <div class="feature-grid">
-      <div class="feature-box"><h3>🤖 AI Daily Recommendations</h3><ul id="recommendations" class="advice"></ul></div>
-      <div class="feature-box"><h3>🧳 Travel Planner</h3><ul id="travel" class="advice"></ul></div>
-      <div class="feature-box"><h3>🌾 Farming Assistant</h3><ul id="farming" class="advice"></ul></div>
-      <div class="feature-box"><h3>❤️ Health & Pollution</h3><ul id="health" class="advice"></ul></div>
-    </div>
+    <section class="page" id="sec-daily">
+      <article class="card glass"><h2>▦ 14-Day Forecast</h2>
+        <canvas class="chart" id="daily-chart" height="220"></canvas>
+        <div id="daily-list"></div>
+      </article>
+    </section>
 
-    <h3>🗺️ Weather Map — Rain / Clouds / Wind</h3>
-    <div class="map-btns">
-      <button type="button" class="chip map-chip" data-overlay="rain">🌧️ Rain radar</button>
-      <button type="button" class="chip map-chip" data-overlay="clouds">☁️ Clouds</button>
-      <button type="button" class="chip map-chip" data-overlay="wind">💨 Wind</button>
-      <button type="button" class="chip map-chip" data-overlay="temp">🌡️ Temperature</button>
-    </div>
-    <iframe id="weather-map" class="weather-map" title="Weather map" loading="lazy"></iframe>
-    <p class="section-note">Map by Windy. If it does not load, <a id="map-link" href="https://www.windy.com/" target="_blank" rel="noopener">open map in new tab</a>.</p>
-    <div class="summary-box">
-      <h3>🤖 AI Summary</h3>
-      <p id="summary"></p>
-      <ul id="advice" class="advice"></ul>
-    </div>
+    <section class="page" id="sec-alerts">
+      <article class="card glass"><h2>⚠ Smart Weather Alerts</h2>
+        <p class="muted">Generated from live forecast thresholds for the selected location. Estimates only — not official government warnings.</p>
+        <div id="alerts-list"></div>
+        <h3>Alert types</h3><div id="alert-toggles" class="toggles"></div>
+        <h3>Alert history <button class="btn ghost sm" id="clear-history">Clear</button></h3>
+        <div id="alert-history"></div>
+      </article>
+    </section>
 
-    <div class="info-grid">
-      <div class="info-tile"><span>☁️ Cloudy when?</span><strong id="cloud-info"></strong></div>
-      <div class="info-tile"><span>🌧️ Rain expected?</span><strong id="rain-info"></strong></div>
-      <div class="info-tile"><span>☂️ Umbrella?</span><strong id="umbrella-info"></strong></div>
-    </div>
+    <section class="page" id="sec-recommend">
+      <h2 class="page-title">✦ AI Daily Recommendations <small class="tag">experimental</small></h2>
+      <div class="rec-grid" id="rec-cards"></div>
+    </section>
 
-    <h3>🌫️ Air Quality</h3>
-    <div class="details aqi-details">
-      <div><span>US AQI</span><strong id="aqi"></strong></div>
-      <div><span>PM2.5</span><strong id="pm25"></strong></div>
-      <div><span>PM10</span><strong id="pm10"></strong></div>
-    </div>
-    <p id="aqi-note" class="section-note"></p>
+    <section class="page" id="sec-travel">
+      <article class="card glass"><h2>➤ Weather-Aware Travel Planner</h2>
+        <form class="form-grid" id="travel-form">
+          <label>From<input id="travel-from" required placeholder="Hyderabad"></label>
+          <label>To<input id="travel-to" required placeholder="Varanasi"></label>
+          <label>Date<input id="travel-date" type="date" required></label>
+          <label>Departure time<input id="travel-time" type="time" value="08:00"></label>
+          <label>Duration (hours)<input id="travel-duration" type="number" min="1" max="48" value="6"></label>
+          <button class="btn primary" type="submit">Plan route weather</button>
+        </form>
+        <p class="status" id="travel-status"></p>
+        <div id="travel-result"></div>
+      </article>
+    </section>
 
-    <h3>🕐 Today — morning to now</h3>
-    <div id="hourly" class="hourly"></div>
+    <section class="page" id="sec-farming">
+      <article class="card glass"><h2>🌾 AI Farming Assistant <small class="tag">experimental</small></h2>
+        <label class="inline-label">Crop
+          <select id="crop-select">
+            <option value="rice">Rice (paddy)</option><option value="wheat">Wheat</option>
+            <option value="maize">Maize</option><option value="cotton">Cotton</option>
+            <option value="vegetables">Vegetables</option><option value="generic">Generic crop</option>
+          </select></label>
+        <div class="rec-grid" id="farm-cards"></div>
+        <p class="muted">Soil moisture is a forecast-model estimate (0–1 cm), not a field sensor reading.</p>
+      </article>
+    </section>
 
-    <h3>⏰ Hourly forecast — next 24 hours</h3>
-    <div id="hourly-forecast" class="hourly"></div>
+    <section class="page" id="sec-health">
+      <h2 class="page-title">♥ Health &amp; Pollution Assistant</h2>
+      <div class="rec-grid" id="health-cards"></div>
+    </section>
 
-    <h3>📆 14-day forecast</h3>
-    <div id="forecast" class="forecast-list"></div>
+    <section class="page" id="sec-maps">
+      <article class="card glass"><h2>🗺 Weather Maps</h2>
+        <div class="seg" id="map-layers">
+          <button data-layer="rain" class="active">Rain radar</button><button data-layer="clouds">Clouds</button>
+          <button data-layer="temp">Temperature</button><button data-layer="wind">Wind</button>
+          <button data-layer="pressure">Pressure</button>
+        </div>
+        <div class="map-wrap"><iframe id="windy-frame" title="Windy weather map" loading="lazy" allowfullscreen></iframe></div>
+        <p class="muted">Interactive map by Windy — drag to pan, scroll/pinch to zoom. Marker = selected location.
+          <a id="windy-link" href="https://www.windy.com" target="_blank" rel="noopener">Open full map ↗</a></p>
+      </article>
+    </section>
 
-    <h3 class="history-heading">📅 Last 7 days</h3>
-    <div id="history" class="history"></div>
-  </section>
+    <section class="page" id="sec-saved">
+      <article class="card glass"><h2>★ Saved Locations</h2>
+        <button class="btn primary sm" id="save-current">★ Save current location</button>
+        <div id="saved-list"></div>
+        <h3>Compare</h3><div id="compare"></div>
+      </article>
+    </section>
 
-  <footer>Built by Banoth Shashikanth · Data from Open-Meteo</footer>
-</main>
+    <section class="page" id="sec-settings">
+      <article class="card glass"><h2>⚙ Settings</h2>
+        <div class="settings">
+          <label>Theme<select id="set-theme"><option value="auto">Auto (system)</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+          <label>Temperature<select id="set-temp-unit"><option value="C">°C Celsius</option><option value="F">°F Fahrenheit</option></select></label>
+          <label>Wind<select id="set-wind-unit"><option value="kmh">km/h</option><option value="mph">mph</option></select></label>
+          <label class="check"><input type="checkbox" id="set-notifications"> Browser notifications for severe alerts</label>
+          <button class="btn ghost" id="install-btn-2">⬇ Install app</button>
+        </div>
+        <h3>About &amp; honesty</h3>
+        <p class="muted">WeatherMind AI shows <b>live</b> forecast data from Open-Meteo (no fake live data, no sample weather).
+        “AI” features are experimental rule-based estimates computed in your browser from that forecast — no trained
+        machine-learning model is connected. Alerts are threshold estimates, not official warnings. Pollen data is
+        Europe-only in the source API and is labelled unavailable elsewhere.</p>
+      </article>
+    </section>
+    <footer class="foot muted">WeatherMind AI · Live data © Open-Meteo · Map © Windy</footer>
+  </main>
+</div>
 <script src="script.js"></script>
 </body>
 </html>

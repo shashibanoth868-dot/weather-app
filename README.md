@@ -1,64 +1,68 @@
-# Weather App 🌤️
+# WeatherMind AI 🌦️
 
-A simple weather app built with HTML, CSS and JavaScript. Search any city and see its live weather and a 14-day forecast.
+Premium AI-powered weather intelligence web app — an in-place upgrade of this
+repository's weather app (same repo, same live URL).
+
+**Live:** https://shashibanoth868-dot.github.io/weather-app/
 
 Built by **Banoth Shashikanth** while learning web development.
 
-## Features
+## Features (12 sections)
 
-- Current location weather automatically on load (asks location permission; falls back to Hyderabad if denied)
-- 📍 My Location button to reload weather for where you are
-- Search weather by city name
-- Current temperature, weather condition, humidity, wind speed and "feels like" temperature
-- 14-day forecast with daily high/low temperatures
-- Last 7 days weather history (high/low, condition, rain in mm)
-- Today hourly temperature, morning to now
-- Air quality (US AQI, PM2.5, PM10) from Open-Meteo Air Quality API
-- When it will be cloudy, when rain is expected, and umbrella advice
-- 🤖 AI Summary — smart advice generated from live data (umbrella, clothing, best time to go out, mask/wind warnings)
-- 🌧️ AI rain prediction for next 15 / 30 / 60 / 120 minutes (15-minute forecast data where available, hourly fallback)
-- ⚠️ Smart alerts: heavy rain, thunderstorm, heatwave, strong wind, flood risk (estimates, not official warnings)
-- Hourly forecast (next 24 hours) and 14-day forecast with min/max + rain probability
-- Humidity, wind speed + direction, UV index, sunrise / sunset
-- 🗺️ Weather map (Windy rain radar / clouds / wind / temperature)
-- ⭐ Multiple saved locations (localStorage)
-- 🤖 AI daily recommendations (clothes, umbrella, outdoor, sunscreen)
-- 🧳 Travel planner (best / avoid travel times), 🌾 Farming assistant (rain, irrigation, soil moisture, crop risk), ❤️ Health assistant (AQI, heat, UV, pollen where available)
-- Loading state while data is fetched
-- Friendly error messages (city not found, network problems)
-- Responsive design — works on mobile and desktop
+1. **Overview** — live current weather, dynamic weather background, glassmorphism
+   tiles (humidity, wind + direction, pressure, visibility, UV, cloud cover,
+   rain chance, sunrise/sunset), 24-hour chart, AI summary, last-7-days history
+2. **AI Rain Prediction** — next 15/30/60/120 minutes with progress ring,
+   expected mm, intensity, confidence and a 4-hour rain timeline chart
+3. **Hourly Forecast** — next 24 hours + today morning→now
+4. **14-Day Forecast** — min/max temperature chart + daily rain probability
+5. **Smart Alerts** — heavy rain, thunderstorm, strong wind, heatwave, flood
+   risk and extreme temperature, with severity colours, per-type toggles,
+   alert history and optional browser notifications
+6. **AI Recommendations** — clothes, umbrella, outdoor suitability, best time,
+   sun protection, hydration
+7. **Travel Planner** — from/to/date/departure/duration, route weather
+   (origin, mid-route, destination), recommended + alternative departure times
+8. **Farming Assistant** — crop selector (rice/wheat/maize/cotton/vegetables),
+   rainfall, irrigation advice, soil-moisture estimate, crop-weather risks
+9. **Health & AQI** — US AQI, PM2.5/PM10, UV, pollen (Europe-only in source),
+   heat exposure, outdoor-activity advice
+10. **Weather Maps** — Windy interactive map: rain radar, clouds, temperature,
+    wind, pressure layers
+11. **Saved Locations** — save, switch and compare live weather between cities
+12. **Settings** — light/dark/auto theme, °C/°F, km/h/mph, notifications, install
 
-## How to Run
+Plus: collapsible sidebar, city search, current-location detection, quick
+cities, fully responsive (desktop/tablet/mobile), installable PWA with
+offline app shell.
 
-1. Download or clone this repository.
-2. Open `index.html` in any web browser. That's it — no build step needed.
+## Honesty notes
 
-Or host it free with **GitHub Pages**: repository **Settings → Pages → Branch: `main`** → Save. GitHub gives you a live link in a minute or two.
+- All weather shown is **live data from [Open-Meteo](https://open-meteo.com)**
+  (free, no API key). No fake live data, no sample weather.
+- “AI” features are **experimental rule-based estimates** computed in the
+  browser from the live forecast — no trained machine-learning model is
+  connected, and they are labelled as such in the UI.
+- Alerts are forecast-threshold estimates, **not** official government warnings.
+- Soil moisture is a forecast-model estimate, not a field sensor reading.
+- Pollen data is Europe-only in the source API and labelled unavailable elsewhere.
 
-## API Used
+## Tech
 
-Weather data comes from the free [Open-Meteo API](https://open-meteo.com/) — no API key required:
+Vanilla HTML/CSS/JavaScript (no build step, works on GitHub Pages), canvas
+charts, SVG progress ring, PWA manifest + service worker. Weather API calls
+are network-only in the service worker so temperatures are never stale.
 
-- City search: `https://geocoding-api.open-meteo.com/v1/search`
-- Weather + forecast: `https://api.open-meteo.com/v1/forecast`
-- Air quality: `https://air-quality-api.open-meteo.com/v1/air-quality`
+## Run locally
 
-## What I Practised
+Open `index.html` in Chrome, or serve the folder:
 
-- Fetching data from a real API with `fetch` and `async/await`
-- Handling loading and error states
-- Updating the DOM from JSON data
-- Responsive CSS with grid and media queries
+```bash
+python3 -m http.server 8000
+# http://localhost:8000
+```
 
-## Install as a Mobile App (PWA)
+## Install on phone
 
-Live: https://shashibanoth868-dot.github.io/weather-app/
-
-- **Android (Chrome):** open the live link → tap **Install app**, or ⋮ menu → **Install app / Add to Home screen**.
-- **iPhone:** Chrome on iPhone cannot install web apps. Open the link in **Safari** → **Share** → **Add to Home Screen** → **Add**. The Weather icon appears on the home screen and opens full-screen.
-
-The app shell is cached for offline opening; live weather always needs internet (Open-Meteo API).
-
-Regenerate PNG icons with `python3 tools/make_icons.py`.
-
-Note: pollen data from Open-Meteo is Europe-only, so it shows as unavailable in India. Minutely (15-min) data availability varies by region/model; the app falls back to hourly rain probability. Alerts are estimates from forecast data, not official government warnings.
+- **Android (Chrome):** open the live link → Install app / ⋮ → Add to Home screen
+- **iPhone (Safari):** open the live link → Share → Add to Home Screen

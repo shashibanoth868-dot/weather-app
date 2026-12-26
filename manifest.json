@@ -1,1 +1,48 @@
-{"background_color":"#f0f7fc","categories":["weather","utilities"],"description":"Search any city for live weather and a 5-day forecast, right on your phone.","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"icons/icon-192.png","type":"image/png"},{"purpose":"any","sizes":"512x512","src":"icons/icon-512.png","type":"image/png"},{"purpose":"maskable","sizes":"512x512","src":"icons/maskable-512.png","type":"image/png"},{"purpose":"any","sizes":"192x192","src":"icons/icon-192.svg","type":"image/svg+xml"},{"purpose":"any","sizes":"512x512","src":"icons/icon-512.svg","type":"image/svg+xml"}],"id":"./","name":"Weather App","orientation":"portrait","scope":"./","short_name":"Weather","start_url":"./","theme_color":"#0369a1"}
+{
+  "background_color": "#0b1226",
+  "categories": [
+    "weather",
+    "utilities"
+  ],
+  "description": "AI weather intelligence: live weather, rain prediction, alerts, travel, farming and health.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "icons/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "icons/icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "icons/maskable-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "icons/icon-192.svg",
+      "type": "image/svg+xml"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "icons/icon-512.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "id": "./",
+  "name": "WeatherMind AI",
+  "orientation": "portrait",
+  "scope": "./",
+  "short_name": "WeatherMind",
+  "start_url": "./",
+  "theme_color": "#0b1226"
+}
