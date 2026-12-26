@@ -258,8 +258,13 @@ const hourCard=(x,now)=>'<div class="hour-card'+(now?" now":"")+'"><div class="h
 function renderOverview(){
   const c=wx.current,ti=todayIdx(),[label,icon]=condition(c.weather_code);
   document.body.dataset.weather=weatherKind(c.weather_code,c.is_day);
-  $("hero").innerHTML='<div><div class="place">📍 '+esc(place.name)+(place.admin?", "+esc(place.admin):"")+
-    (place.country?", "+esc(place.country):"")+' · '+esc(wx.timezone||"")+'</div>'+
+  const placeLine=[place.name,place.city&&place.city!==place.name?place.city:null,place.admin,place.country]
+    .filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).map(esc).join(", ");
+  const exactLine=isFinite(place.lat)&&isFinite(place.lon)?
+    '<div class="coords">🎯 '+place.lat.toFixed(5)+", "+place.lon.toFixed(5)+
+    (place.accuracy!=null&&isFinite(place.accuracy)?" · accuracy ±"+Math.max(1,Math.round(place.accuracy))+" m":"")+
+    (place.exact?" · GPS exact location":"")+'</div>':"";
+  $("hero").innerHTML='<div><div class="place">📍 '+placeLine+' · '+esc(wx.timezone||"")+'</div>'+exactLine+
     '<div class="big-temp">'+fmtTemp(c.temperature_2m)+'</div><div class="cond">'+icon+" "+label+'</div>'+
     '<div class="sub">Feels like '+fmtTemp(c.apparent_temperature)+' · H '+fmtTemp(wx.daily.temperature_2m_max[ti])+
     ' / L '+fmtTemp(wx.daily.temperature_2m_min[ti])+'<br>Updated '+fmtTime(c.time)+' local · Live data</div></div>'+
@@ -560,30 +565,87 @@ async function loadCity(city){
   try{await loadPlace(await geocode(city))}
   catch(e){setStatus(e.message,true);$("loading").hidden=true}
 }
-/* Fast current location: cached position instantly, short timeout,
-   weather + reverse-geocode in parallel (name fills in when ready). */
+/* Exact current location, still fast:
+   1) cached place renders instantly (no blank wait),
+   2) watchPosition with enableHighAccuracy gives a first fix quickly,
+      then keeps refining it (GPS fixes improve over a few seconds),
+   3) weather loads on the first fix in parallel with reverse-geocoding,
+   4) a better fix updates the exact locality/coords/accuracy on screen,
+      and reloads weather only if it actually moved (>300 m). */
 function cachedLocation(){try{const c=store.get("wm_last_location",null);
   return c&&isFinite(c.lat)&&isFinite(c.lon)?c:null}catch(e){return null}}
 function saveLocation(p){store.set("wm_last_location",
-  {name:p.name,admin:p.admin||"",country:p.country||"",lat:p.lat,lon:p.lon,ts:Date.now()})}
+  {name:p.name,city:p.city||"",locality:p.locality||"",admin:p.admin||"",country:p.country||"",
+   lat:p.lat,lon:p.lon,accuracy:p.accuracy!=null?p.accuracy:null,exact:!!p.exact,ts:Date.now()})}
 function distKm(a,b){const R=6371,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lon-a.lon)*Math.PI/180;
   const h=Math.sin(dLa/2)**2+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)**2;
   return 2*R*Math.asin(Math.sqrt(h))}
-function geoOnce(opts){return new Promise((res,rej)=>{
-  if(!navigator.geolocation)return rej(Object.assign(new Error("unsupported"),{code:0}));
-  navigator.geolocation.getCurrentPosition(res,rej,opts)})}
-async function loadCoords(lat,lon,known){
-  const p=known&&Math.abs(known.lat-lat)<0.05&&Math.abs(known.lon-lon)<0.05
-    ?{...known,lat,lon}:{name:"My Location",admin:"",country:"",lat,lon};
-  /* Parallel: weather starts now, city name resolves alongside. */
-  const nameP=fetchJson("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="+lat+
-    "&longitude="+lon+"&localityLanguage=en",6000).then(r=>({
-    name:r.city||r.locality||p.name,admin:r.principalSubdivision||"",country:r.countryName||""})).catch(()=>null);
-  const weatherP=loadPlace(p);
+/* Exact area name: neighbourhood/suburb/village first, then city.
+   Nominatim (zoom 18) gives suburb-level detail; BigDataCloud is fallback. */
+async function reverseName(lat,lon){
+  try{
+    const r=await fetchJson("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat="+
+      lat+"&lon="+lon,5000);
+    const a=r.address||{};
+    const locality=a.neighbourhood||a.suburb||a.quarter||a.village||a.hamlet||a.town||a.city_district||"";
+    const city=a.city||a.town||a.municipality||a.county||"";
+    if(locality||city)return{name:locality||city,locality,city,
+      admin:a.state||"",country:a.country||""};
+  }catch(e){/* fall through to fallback */}
+  const r=await fetchJson("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="+lat+
+    "&longitude="+lon+"&localityLanguage=en",5000);
+  const info=(r.localityInfo&&(r.localityInfo.informative||[]))
+    .filter(x=>/suburb|neighbourhood|neighborhood|quarter|village/i.test(x.description||""))
+    .sort((x,y)=>(y.order||0)-(x.order||0))[0];
+  const locality=(info&&info.name)||r.locality||"";
+  const city=r.city||"";
+  return{name:locality||city||"My Location",locality,city,
+    admin:r.principalSubdivision||"",country:r.countryName||""};
+}
+function exactStatus(p){
+  return "📍 "+[p.name,p.city&&p.city!==p.name?p.city:null,p.admin].filter(Boolean).join(", ")+
+    " · "+p.lat.toFixed(5)+", "+p.lon.toFixed(5)+
+    (p.accuracy!=null?" · accuracy ±"+Math.max(1,Math.round(p.accuracy))+" m":"");
+}
+async function loadCoords(lat,lon,accuracy,known){
+  /* Only reuse the old name if truly the same spot (<500 m); the exact
+     locality is re-resolved below either way. */
+  const near=known&&distKm(known,{lat,lon})<0.5;
+  const p=near?{...known,lat,lon,accuracy,exact:true}
+    :{name:"My Location",city:"",locality:"",admin:"",country:"",lat,lon,accuracy,exact:true};
+  const nameP=reverseName(lat,lon).catch(()=>null);
+  const weatherP=loadPlace(p); /* weather + name in parallel */
   nameP.then(n=>{if(!n)return;Object.assign(p,n);saveLocation(p);
-    if(place===p&&wx){renderOverview();renderSaved();
-      setStatus("📍 "+p.name+(p.admin?", "+p.admin:"")+" · live weather updated "+fmtTime(wx.current.time))}});
+    if(place===p&&wx){renderOverview();renderSaved();setStatus(exactStatus(p)+" · live weather updated")}});
   await weatherP;saveLocation(p);
+  return p;
+}
+/* watchPosition: call onFix for every improving fix; resolves with the
+   best fix once accuracy is good (<=25 m), fixes stop improving, or the
+   refine window ends. Rejects only if no fix at all arrives in time. */
+function geoWatchBest(onFix,refineMs){
+  return new Promise((res,rej)=>{
+    if(!navigator.geolocation)return rej(Object.assign(new Error("unsupported"),{code:0}));
+    let best=null,settled=false,lastImprove=Date.now();
+    const finish=()=>{if(settled)return;settled=true;clearTimeout(hard);clearInterval(tick);
+      navigator.geolocation.clearWatch(id);
+      if(best)res(best);else rej(Object.assign(new Error("unavailable"),{code:2}))};
+    const id=navigator.geolocation.watchPosition(pos=>{
+      const fix={lat:pos.coords.latitude,lon:pos.coords.longitude,
+        accuracy:pos.coords.accuracy!=null?pos.coords.accuracy:null};
+      if(!best||(fix.accuracy!=null&&(best.accuracy==null||fix.accuracy<best.accuracy))){
+        best=fix;lastImprove=Date.now();onFix(fix);
+        if(fix.accuracy!=null&&fix.accuracy<=25)finish();
+      }
+    },err=>{if(!best&&(err.code===1)){settled=true;clearTimeout(hard);clearInterval(tick);
+        navigator.geolocation.clearWatch(id);rej(err)}
+      /* transient errors while refining: keep watching until window ends */},
+    {enableHighAccuracy:true,maximumAge:0,timeout:15000});
+    const hard=setTimeout(finish,refineMs);
+    const tick=setInterval(()=>{ /* good enough and no longer improving */
+      if(best&&best.accuracy!=null&&best.accuracy<=60&&Date.now()-lastImprove>3500)finish();
+    },500);
+  });
 }
 let locating=false;
 async function loadCurrentLocation(fallback,forceFresh){
@@ -591,24 +653,40 @@ async function loadCurrentLocation(fallback,forceFresh){
   const btn=$("location-btn"),rbtn=$("refresh-location-btn");
   [btn,rbtn].forEach(b=>{if(b){b.disabled=true;b.classList.add("locating")}});
   const cached=cachedLocation();
-  /* Instant: show last known place weather while GPS resolves. */
+  /* Instant: last known place renders now, exact GPS updates it after. */
   let instantP=null;
-  if(cached&&fallback&&!forceFresh){instantP=loadPlace({...cached});}
+  if(cached&&(fallback||forceFresh))instantP=loadPlace({...cached});
+  let loadedAt=null,loadP=null,currentPlace=null;
   try{
-    setStatus("📍 Detecting your location…");
-    if(!forceFresh)$("loading").hidden=false;
-    let pos;
-    try{pos=await geoOnce({timeout:6000,maximumAge:300000,enableHighAccuracy:false})}
-    catch(e){
-      if(e.code===1)throw e; /* denied: don't retry */
-      /* Timeout/unavailable: accept any OS-cached fix, short wait. */
-      pos=await geoOnce({timeout:4000,maximumAge:Infinity,enableHighAccuracy:false});
+    setStatus("📍 Detecting exact location…");
+    if(!cached)$("loading").hidden=false;
+    const best=await geoWatchBest(fix=>{
+      setStatus("📍 Exact location found · accuracy ±"+
+        (fix.accuracy!=null?Math.max(1,Math.round(fix.accuracy))+" m":"—")+" · refining…");
+      const moved=!loadedAt||distKm(loadedAt,fix)>0.3;
+      if(moved&&!loadP){
+        loadedAt=fix;
+        loadP=(async()=>{if(instantP)await instantP;
+          currentPlace=await loadCoords(fix.lat,fix.lon,fix.accuracy,cached);loadP=null})();
+      }else if(currentPlace&&place===currentPlace){
+        /* Same area, sharper fix: update exact coords/accuracy/name only,
+           no weather refetch needed. */
+        currentPlace.lat=fix.lat;currentPlace.lon=fix.lon;currentPlace.accuracy=fix.accuracy;
+        if(wx)renderOverview();
+        reverseName(fix.lat,fix.lon).then(n=>{if(!n||place!==currentPlace)return;
+          Object.assign(currentPlace,n);saveLocation(currentPlace);
+          if(wx){renderOverview();setStatus(exactStatus(currentPlace))}}).catch(()=>{});
+      }
+    },12000);
+    if(loadP)await loadP;
+    if(!currentPlace){ /* fixes arrived but weather load never started */
+      if(instantP)await instantP;
+      currentPlace=await loadCoords(best.lat,best.lon,best.accuracy,cached);
+    }else if(place===currentPlace){
+      currentPlace.lat=best.lat;currentPlace.lon=best.lon;currentPlace.accuracy=best.accuracy;
+      saveLocation(currentPlace);
+      if(wx){renderOverview();setStatus(exactStatus(currentPlace)+" · live weather updated")}
     }
-    const lat=pos.coords.latitude,lon=pos.coords.longitude;
-    if(instantP){await instantP;
-      if(cached&&distKm(cached,{lat,lon})<2){saveLocation({...cached,lat,lon});
-        setStatus("📍 "+cached.name+" · current location confirmed");return}}
-    await loadCoords(lat,lon,cached);
   }catch(e){
     const msg=e.code===1?"Location permission denied — allow location in browser settings, or search a city above.":
       e.code===0?"Location is not supported on this device — search a city above.":

@@ -1,7 +1,7 @@
 "use strict";
 /* Weather App PWA service worker: cache the app shell for offline use.
    Live weather data always comes from the network. */
-const CACHE = "weather-app-v9-location";
+const CACHE = "weather-app-v10-exact-location";
 const ASSETS = [
   "./",
   "./index.html",
@@ -41,6 +41,7 @@ self.addEventListener("fetch", (event) => {
   /* Weather API calls: network only, never serve stale weather. */
   if (url.hostname.endsWith("open-meteo.com")) return;
   if (url.hostname.endsWith("bigdatacloud.net")) return;
+  if (url.hostname.endsWith("openstreetmap.org")) return;
   if (url.hostname.endsWith("windy.com")) return;
   event.respondWith(
     fetch(event.request)

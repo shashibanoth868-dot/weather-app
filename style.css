@@ -84,6 +84,7 @@ body.collapsed #install-btn{font-size:0}body.collapsed #install-btn::first-lette
 /* Hero + tiles */
 .hero{padding:28px;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;overflow:hidden;position:relative}
 .hero .place{font-size:1.05rem;color:var(--muted)}
+.hero .coords{font-size:.85rem;color:var(--accent,#00D4FF);margin-top:4px;font-variant-numeric:tabular-nums}
 .hero .big-temp{font-size:clamp(3.4rem,9vw,5.6rem);font-weight:800;line-height:1.02;letter-spacing:-2px}
 .hero .cond{font-size:1.3rem;font-weight:650}
 .hero .sub{color:var(--muted);margin-top:6px;line-height:1.6}
