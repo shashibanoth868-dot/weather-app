@@ -11,6 +11,11 @@ Built by **Banoth Shashikanth** while learning web development.
 - Search weather by city name
 - Current temperature, weather condition, humidity, wind speed and "feels like" temperature
 - 5-day forecast with daily high/low temperatures
+- Last 7 days weather history (high/low, condition, rain in mm)
+- Today hourly temperature, morning to now
+- Air quality (US AQI, PM2.5, PM10) from Open-Meteo Air Quality API
+- When it will be cloudy, when rain is expected, and umbrella advice
+- 🤖 AI Summary — smart advice generated from live data (umbrella, clothing, best time to go out, mask/wind warnings)
 - Loading state while data is fetched
 - Friendly error messages (city not found, network problems)
 - Responsive design — works on mobile and desktop
@@ -28,6 +33,7 @@ Weather data comes from the free [Open-Meteo API](https://open-meteo.com/) — n
 
 - City search: `https://geocoding-api.open-meteo.com/v1/search`
 - Weather + forecast: `https://api.open-meteo.com/v1/forecast`
+- Air quality: `https://air-quality-api.open-meteo.com/v1/air-quality`
 
 ## What I Practised
 

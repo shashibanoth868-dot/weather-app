@@ -55,13 +55,52 @@ async function fetchWeather(latitude, longitude) {
   const url =
     "https://api.open-meteo.com/v1/forecast?latitude=" + latitude +
     "&longitude=" + longitude +
-    "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m" +
-    "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+    "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,cloud_cover,precipitation,rain" +
+    "&hourly=temperature_2m,weather_code,cloud_cover,precipitation_probability,precipitation" +
+    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max" +
     /* Explicit units + the city's own timezone, so "current" temperature
-       is in °C for that place, not the viewer's timezone. */
+       is in °C for that place, not the viewer's timezone.
+       past_days=7 gives last 7 days history in the same call. */
     "&temperature_unit=celsius&wind_speed_unit=kmh" +
-    "&timezone=auto&forecast_days=6";
-  return fetchJson(url);
+    "&timezone=auto&past_days=7&forecast_days=6";
+
+  const aqUrl =
+    "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + latitude +
+    "&longitude=" + longitude +
+    "&current=us_aqi,european_aqi,pm2_5,pm10" +
+    "&timezone=auto";
+
+  /* Air quality is a bonus: if that API fails, weather still shows. */
+  const [data, air] = await Promise.all([
+    fetchJson(url),
+    fetchJson(aqUrl).catch(() => null),
+  ]);
+  data.airQuality = air && air.current ? air.current : null;
+  return data;
+}
+
+function fmtHour(iso) {
+  const hour = Number(iso.slice(11, 13));
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return h12 + " " + suffix;
+}
+
+function fmtDay(isoDate) {
+  const date = new Date(isoDate + "T00:00:00");
+  return date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+}
+
+const RAIN_CODES = [51, 53, 55, 61, 63, 65, 80, 81, 82, 95, 96, 99];
+
+function aqiCategory(aqi) {
+  if (aqi == null) return ["Not available", ""];
+  if (aqi <= 50) return ["Good 🟢", "Air is clean. Outdoor activities are fine."];
+  if (aqi <= 100) return ["Moderate 🟡", "Air is okay. Sensitive people, take it easy outdoors."];
+  if (aqi <= 150) return ["Unhealthy for sensitive groups 🟠", "Asthma/allergy unte mask better. Long outdoor exercise avoid cheyyi."];
+  if (aqi <= 200) return ["Unhealthy 🔴", "Mask vesuko, outdoor exercise avoid cheyyi."];
+  if (aqi <= 300) return ["Very unhealthy 🟣", "Bayataki velladam thagginchu, mask must."];
+  return ["Hazardous ⚫", "Bayataki vellaku. Windows close chesi unchu."];
 }
 
 function render(place, data) {
@@ -90,10 +129,15 @@ function render(place, data) {
   document.getElementById("feels").textContent =
     Math.round(current.apparent_temperature) + "°C";
 
+  /* Daily arrays include past 7 days + today + next 5 days.
+     Find today's index from the current timestamp. */
+  const todayStr = (current.time || "").slice(0, 10);
+  let todayIdx = data.daily.time.indexOf(todayStr);
+  if (todayIdx < 0) todayIdx = 7;
+
   const forecastEl = document.getElementById("forecast");
   forecastEl.innerHTML = "";
-  // Skip today (index 0), show the next 5 days
-  for (let i = 1; i < data.daily.time.length; i++) {
+  for (let i = todayIdx + 1; i < Math.min(todayIdx + 6, data.daily.time.length); i++) {
     const day = document.createElement("div");
     day.className = "day";
     const date = new Date(data.daily.time[i] + "T00:00:00");
@@ -106,6 +150,170 @@ function render(place, data) {
       Math.round(data.daily.temperature_2m_min[i]) + "°";
     forecastEl.appendChild(day);
   }
+
+  /* --- Last 7 days history --- */
+  const historyEl = document.getElementById("history");
+  historyEl.innerHTML = "";
+  for (let i = todayIdx - 1; i >= Math.max(0, todayIdx - 7); i--) {
+    const [dayLabel, dayEmoji] = condition(data.daily.weather_code[i]);
+    const rainMm = data.daily.precipitation_sum ? data.daily.precipitation_sum[i] : null;
+    const row = document.createElement("div");
+    row.className = "history-row";
+    row.innerHTML =
+      "<span>" + dayEmoji + " <strong>" + fmtDay(data.daily.time[i]) + "</strong> · " + dayLabel + "</span>" +
+      "<strong>" + Math.round(data.daily.temperature_2m_max[i]) + "° / " +
+      Math.round(data.daily.temperature_2m_min[i]) + "°</strong>" +
+      '<span class="rain">' + (rainMm == null ? "" : "🌧️ " + Number(rainMm).toFixed(1) + " mm") + "</span>";
+    historyEl.appendChild(row);
+  }
+
+  /* --- Hourly analysis --- */
+  const hourly = data.hourly || { time: [] };
+  const nowIso = current.time || "";
+  const nowHour = Number(nowIso.slice(11, 13)) || 0;
+  const hours = hourly.time.map((time, i) => ({
+    time,
+    temp: hourly.temperature_2m[i],
+    code: hourly.weather_code[i],
+    cloud: hourly.cloud_cover ? hourly.cloud_cover[i] : null,
+    rainProb: hourly.precipitation_probability ? hourly.precipitation_probability[i] : null,
+    precip: hourly.precipitation ? hourly.precipitation[i] : null,
+  }));
+  const future = hours.filter((h) => h.time > nowIso).slice(0, 24);
+  const isRainHour = (h) =>
+    RAIN_CODES.includes(h.code) || (h.precip != null && h.precip >= 0.2) ||
+    (h.rainProb != null && h.rainProb >= 50);
+  const maybeRainHour = (h) => isRainHour(h) || (h.rainProb != null && h.rainProb >= 30);
+  const isCloudyHour = (h) =>
+    (h.cloud != null && h.cloud >= 60) || h.code === 2 || h.code === 3;
+
+  /* Today morning (5 AM) to now; before 5 AM show midnight to now. */
+  const startHour = nowHour >= 5 ? 5 : 0;
+  const hourlyEl = document.getElementById("hourly");
+  hourlyEl.innerHTML = "";
+  hours
+    .filter((h) => h.time.slice(0, 10) === todayStr &&
+      Number(h.time.slice(11, 13)) >= startHour &&
+      Number(h.time.slice(11, 13)) <= nowHour)
+    .forEach((h) => {
+      const [, hourEmoji] = condition(h.code);
+      const el = document.createElement("div");
+      el.className = "hour" + (Number(h.time.slice(11, 13)) === nowHour ? " now" : "");
+      el.innerHTML =
+        "<strong>" + fmtHour(h.time) + "</strong>" +
+        '<span class="d-icon">' + hourEmoji + "</span>" +
+        Number(h.temp).toFixed(1) + "°";
+      hourlyEl.appendChild(el);
+    });
+  if (!hourlyEl.children.length) {
+    hourlyEl.innerHTML = '<p class="section-note">Hourly data not available.</p>';
+  }
+
+  /* --- Cloudy when / rain when / umbrella --- */
+  const cloudyNow = isCloudyHour({ cloud: current.cloud_cover, code: current.weather_code });
+  const firstCloudy = future.find(isCloudyHour);
+  const firstClearAfterCloud = cloudyNow ? future.find((h) => !isCloudyHour(h)) : null;
+  document.getElementById("cloud-info").textContent = cloudyNow
+    ? "Cloudy now" + (firstClearAfterCloud ? ", clear by " + fmtHour(firstClearAfterCloud.time) : "")
+    : firstCloudy
+      ? "Around " + fmtHour(firstCloudy.time) +
+        (firstCloudy.time.slice(0, 10) !== todayStr ? " tomorrow" : "")
+      : "No heavy clouds in next 24 hrs";
+
+  const rainingNow = RAIN_CODES.includes(current.weather_code) ||
+    (current.precipitation != null && current.precipitation > 0);
+  const firstRain = future.find(isRainHour);
+  const firstMaybeRain = future.find(maybeRainHour);
+  const maxRainProb = future.reduce(
+    (max, h) => Math.max(max, h.rainProb == null ? 0 : h.rainProb), 0);
+  document.getElementById("rain-info").textContent = rainingNow
+    ? "Raining now 🌧️"
+    : firstRain
+      ? "Around " + fmtHour(firstRain.time) +
+        (firstRain.time.slice(0, 10) !== todayStr ? " tomorrow" : "") +
+        (firstRain.rainProb != null ? " (" + firstRain.rainProb + "% chance)" : "")
+      : firstMaybeRain
+        ? "Small chance around " + fmtHour(firstMaybeRain.time) +
+          " (" + firstMaybeRain.rainProb + "%)"
+        : "No rain expected in next 24 hrs";
+
+  const umbrellaNeeded = rainingNow || future.slice(0, 12).some(isRainHour);
+  const umbrellaMaybe = !umbrellaNeeded && future.slice(0, 12).some(maybeRainHour);
+  document.getElementById("umbrella-info").textContent = umbrellaNeeded
+    ? "Yes, carry umbrella ☂️"
+    : umbrellaMaybe
+      ? "Better carry a small one"
+      : "No need today ✅";
+
+  /* --- Air quality --- */
+  const air = data.airQuality;
+  const [aqiLabel, aqiAdvice] = aqiCategory(air ? air.us_aqi : null);
+  document.getElementById("aqi").textContent =
+    air && air.us_aqi != null ? Math.round(air.us_aqi) + " · " + aqiLabel : "—";
+  document.getElementById("pm25").textContent =
+    air && air.pm2_5 != null ? Number(air.pm2_5).toFixed(1) + " µg/m³" : "—";
+  document.getElementById("pm10").textContent =
+    air && air.pm10 != null ? Number(air.pm10).toFixed(1) + " µg/m³" : "—";
+  document.getElementById("aqi-note").textContent = air
+    ? aqiAdvice
+    : "Air quality data is not available for this place right now.";
+
+  /* --- AI summary (smart advice generated from live data) --- */
+  const feels = Math.round(current.apparent_temperature);
+  const todayMax = Math.round(data.daily.temperature_2m_max[todayIdx]);
+  const todayMin = Math.round(data.daily.temperature_2m_min[todayIdx]);
+  const clothing =
+    feels >= 34 ? "Light cotton clothes vesuko, water ekkuva tagu. Heat ekkuva undi."
+    : feels >= 28 ? "Light clothes saripothayi. Bayataki velthe cap/sunscreen use cheyyi."
+    : feels >= 21 ? "Normal clothes comfortable ga untayi."
+    : feels >= 15 ? "Light jacket leda hoodie vesuko, koncham challaga untundi."
+    : "Warm jacket must. Challaga undi, ears/ hands cover cheyyi.";
+
+  /* Best upcoming time: comfortable temp, low rain chance. */
+  const candidates = future.filter((h) => {
+    const hour = Number(h.time.slice(11, 13));
+    return hour >= 6 && hour <= 21;
+  });
+  let best = null;
+  let bestScore = Infinity;
+  candidates.forEach((h) => {
+    const score = Math.abs(h.temp - 24) + (h.rainProb || 0) / 5 + (isRainHour(h) ? 50 : 0);
+    if (score < bestScore) { bestScore = score; best = h; }
+  });
+  const bestTimeText = best
+    ? fmtHour(best.time) + (best.time.slice(0, 10) !== todayStr ? " tomorrow" : " today") +
+      " (" + Number(best.temp).toFixed(0) + "°C)"
+    : "—";
+
+  document.getElementById("summary").textContent =
+    place.name + " lo ippudu " + Number(current.temperature_2m).toFixed(1) + "°C, " +
+    label.toLowerCase() + ". Ee roju " + todayMin + "°–" + todayMax + "°C untundi. " +
+    (rainingNow
+      ? "Ippudu varsham padutundi, bayataki velthe umbrella must."
+      : firstRain
+        ? "Varsham " + fmtHour(firstRain.time) + " ki vache chance undi."
+        : "Next 24 hours lo varsham chance takkuva (" + maxRainProb + "% max).");
+
+  const adviceItems = [
+    "☂️ Umbrella: " + (umbrellaNeeded ? "carry cheyyi, varsham chance undi."
+      : umbrellaMaybe ? "small umbrella unte better."
+      : "avasaram ledhu."),
+    "👕 Clothing: " + clothing,
+    "🕐 Best time bayataki velladaniki: " + bestTimeText + ".",
+  ];
+  if (air && air.us_aqi != null && air.us_aqi > 100) {
+    adviceItems.push("😷 Air quality: AQI " + Math.round(air.us_aqi) + " — mask vesuko.");
+  }
+  if (current.wind_speed_10m >= 30) {
+    adviceItems.push("💨 Wind ekkuva (" + Math.round(current.wind_speed_10m) + " km/h) — bike travel careful.");
+  }
+  const adviceEl = document.getElementById("advice");
+  adviceEl.innerHTML = "";
+  adviceItems.forEach((item) => {
+    const li = document.createElement("li");
+    li.textContent = item;
+    adviceEl.appendChild(li);
+  });
 
   result.classList.remove("hidden");
 }

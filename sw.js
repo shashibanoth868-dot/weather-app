@@ -1,7 +1,7 @@
 "use strict";
 /* Weather App PWA service worker: cache the app shell for offline use.
    Live weather data always comes from the network (Open-Meteo). */
-const CACHE = "weather-app-v2";
+const CACHE = "weather-app-v3";
 const ASSETS = [
   "./",
   "./index.html",

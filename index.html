@@ -63,8 +63,34 @@
       <div><span>Wind</span><strong id="wind"></strong></div>
       <div><span>Feels like</span><strong id="feels"></strong></div>
     </div>
+    <div class="summary-box">
+      <h3>🤖 AI Summary</h3>
+      <p id="summary"></p>
+      <ul id="advice" class="advice"></ul>
+    </div>
+
+    <div class="info-grid">
+      <div class="info-tile"><span>☁️ Cloudy when?</span><strong id="cloud-info"></strong></div>
+      <div class="info-tile"><span>🌧️ Rain expected?</span><strong id="rain-info"></strong></div>
+      <div class="info-tile"><span>☂️ Umbrella?</span><strong id="umbrella-info"></strong></div>
+    </div>
+
+    <h3>🌫️ Air Quality</h3>
+    <div class="details aqi-details">
+      <div><span>US AQI</span><strong id="aqi"></strong></div>
+      <div><span>PM2.5</span><strong id="pm25"></strong></div>
+      <div><span>PM10</span><strong id="pm10"></strong></div>
+    </div>
+    <p id="aqi-note" class="section-note"></p>
+
+    <h3>🕐 Today — morning to now</h3>
+    <div id="hourly" class="hourly"></div>
+
     <h3>Next 5 days</h3>
     <div id="forecast" class="forecast"></div>
+
+    <h3 class="history-heading">📅 Last 7 days</h3>
+    <div id="history" class="history"></div>
   </section>
 
   <footer>Built by Banoth Shashikanth · Data from Open-Meteo</footer>
