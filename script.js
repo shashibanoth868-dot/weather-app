@@ -559,7 +559,7 @@ async function loadCity(city){
 }
 function loadCurrentLocation(fallback){
   if(!navigator.geolocation){if(fallback)loadCity("Hyderabad");return}
-  setStatus("Detecting your location…");
+  setStatus("Detecting your location…");$("loading").hidden=false;
   navigator.geolocation.getCurrentPosition(async pos=>{
     const lat=pos.coords.latitude,lon=pos.coords.longitude;let name="My Location",admin="",country="";
     try{const r=await fetchJson("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="+lat+
@@ -567,7 +567,7 @@ function loadCurrentLocation(fallback){
       name=r.city||r.locality||name;admin=r.principalSubdivision||"";country=r.countryName||""}catch(e){}
     loadPlace({name,admin,country,lat,lon});
   },()=>{setStatus("Location permission denied — showing Hyderabad. Search any city above.",true);
-    if(fallback)loadCity("Hyderabad")},{timeout:7000,maximumAge:300000});
+    if(fallback)loadCity("Hyderabad")},{timeout:10000,maximumAge:60000,enableHighAccuracy:false});
 }
 /* ---------- Navigation / theme / settings ---------- */
 function showSection(name){
@@ -614,6 +614,7 @@ async function doInstall(){
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e});
 /* ---------- Init ---------- */
 document.addEventListener("DOMContentLoaded",()=>{
+  loadCurrentLocation(true); /* auto-detect immediately; Hyderabad only if denied/unavailable */
   applyTheme();initSettings();
   const quick=["Hyderabad","Varanasi","Bengaluru","Chennai","Delhi","Mumbai"];
   $("quick-cities").innerHTML=quick.map(c=>'<button data-city="'+c+'">'+c+"</button>").join("");
@@ -646,7 +647,6 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("install-btn").onclick=doInstall;$("install-btn-2").onclick=doInstall;
   const start=(location.hash||"").slice(1);
   if(start&&$("sec-"+start))showSection(start);
-  loadCurrentLocation(true);
   if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 });
 }
