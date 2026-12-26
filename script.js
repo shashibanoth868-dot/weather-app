@@ -145,7 +145,10 @@ const fmtTime=(iso)=>{if(!iso)return"—";const t=iso.split("T")[1]||"";let[h,m]
   const ap=h>=12?"PM":"AM";h=h%12||12;return h+":"+(m<10?"0":"")+m+" "+ap};
 const fmtDay=(iso)=>{const d=new Date(iso+"T12:00:00");return d.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})};
 function setStatus(msg,err){const el=$("status");el.textContent=msg;el.className="status"+(err?" error":"")}
-async function fetchJson(url){const r=await fetch(url);if(!r.ok)throw new Error("Network error ("+r.status+")");return r.json()}
+async function fetchJson(url,ms=12000){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);
+  try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw new Error("Network error ("+r.status+")");return await r.json()}
+  catch(e){if(e.name==="AbortError")throw new Error("Request timed out — check connection and retry");throw e}
+  finally{clearTimeout(t)}}
 
 async function geocode(city){
   const geo=await fetchJson("https://geocoding-api.open-meteo.com/v1/search?name="+encodeURIComponent(city)+"&count=10&language=en&format=json");
@@ -557,17 +560,64 @@ async function loadCity(city){
   try{await loadPlace(await geocode(city))}
   catch(e){setStatus(e.message,true);$("loading").hidden=true}
 }
-function loadCurrentLocation(fallback){
-  if(!navigator.geolocation){if(fallback)loadCity("Hyderabad");return}
-  setStatus("Detecting your location…");$("loading").hidden=false;
-  navigator.geolocation.getCurrentPosition(async pos=>{
-    const lat=pos.coords.latitude,lon=pos.coords.longitude;let name="My Location",admin="",country="";
-    try{const r=await fetchJson("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="+lat+
-      "&longitude="+lon+"&localityLanguage=en");
-      name=r.city||r.locality||name;admin=r.principalSubdivision||"";country=r.countryName||""}catch(e){}
-    loadPlace({name,admin,country,lat,lon});
-  },()=>{setStatus("Location permission denied — showing Hyderabad. Search any city above.",true);
-    if(fallback)loadCity("Hyderabad")},{timeout:10000,maximumAge:60000,enableHighAccuracy:false});
+/* Fast current location: cached position instantly, short timeout,
+   weather + reverse-geocode in parallel (name fills in when ready). */
+function cachedLocation(){try{const c=store.get("wm_last_location",null);
+  return c&&isFinite(c.lat)&&isFinite(c.lon)?c:null}catch(e){return null}}
+function saveLocation(p){store.set("wm_last_location",
+  {name:p.name,admin:p.admin||"",country:p.country||"",lat:p.lat,lon:p.lon,ts:Date.now()})}
+function distKm(a,b){const R=6371,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lon-a.lon)*Math.PI/180;
+  const h=Math.sin(dLa/2)**2+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h))}
+function geoOnce(opts){return new Promise((res,rej)=>{
+  if(!navigator.geolocation)return rej(Object.assign(new Error("unsupported"),{code:0}));
+  navigator.geolocation.getCurrentPosition(res,rej,opts)})}
+async function loadCoords(lat,lon,known){
+  const p=known&&Math.abs(known.lat-lat)<0.05&&Math.abs(known.lon-lon)<0.05
+    ?{...known,lat,lon}:{name:"My Location",admin:"",country:"",lat,lon};
+  /* Parallel: weather starts now, city name resolves alongside. */
+  const nameP=fetchJson("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude="+lat+
+    "&longitude="+lon+"&localityLanguage=en",6000).then(r=>({
+    name:r.city||r.locality||p.name,admin:r.principalSubdivision||"",country:r.countryName||""})).catch(()=>null);
+  const weatherP=loadPlace(p);
+  nameP.then(n=>{if(!n)return;Object.assign(p,n);saveLocation(p);
+    if(place===p&&wx){renderOverview();renderSaved();
+      setStatus("📍 "+p.name+(p.admin?", "+p.admin:"")+" · live weather updated "+fmtTime(wx.current.time))}});
+  await weatherP;saveLocation(p);
+}
+let locating=false;
+async function loadCurrentLocation(fallback,forceFresh){
+  if(locating)return;locating=true;
+  const btn=$("location-btn"),rbtn=$("refresh-location-btn");
+  [btn,rbtn].forEach(b=>{if(b){b.disabled=true;b.classList.add("locating")}});
+  const cached=cachedLocation();
+  /* Instant: show last known place weather while GPS resolves. */
+  let instantP=null;
+  if(cached&&fallback&&!forceFresh){instantP=loadPlace({...cached});}
+  try{
+    setStatus("📍 Detecting your location…");
+    if(!forceFresh)$("loading").hidden=false;
+    let pos;
+    try{pos=await geoOnce({timeout:6000,maximumAge:300000,enableHighAccuracy:false})}
+    catch(e){
+      if(e.code===1)throw e; /* denied: don't retry */
+      /* Timeout/unavailable: accept any OS-cached fix, short wait. */
+      pos=await geoOnce({timeout:4000,maximumAge:Infinity,enableHighAccuracy:false});
+    }
+    const lat=pos.coords.latitude,lon=pos.coords.longitude;
+    if(instantP){await instantP;
+      if(cached&&distKm(cached,{lat,lon})<2){saveLocation({...cached,lat,lon});
+        setStatus("📍 "+cached.name+" · current location confirmed");return}}
+    await loadCoords(lat,lon,cached);
+  }catch(e){
+    const msg=e.code===1?"Location permission denied — allow location in browser settings, or search a city above.":
+      e.code===0?"Location is not supported on this device — search a city above.":
+      "Location unavailable right now — search a city above or tap Refresh.";
+    if(instantP){await instantP;setStatus(msg+" Showing last known location.",true)}
+    else if(fallback){setStatus(msg,true);await loadCity("Hyderabad")}
+    else setStatus(msg,true);
+  }finally{locating=false;$("loading").hidden=true;
+    [btn,rbtn].forEach(b=>{if(b){b.disabled=false;b.classList.remove("locating")}})}
 }
 /* ---------- Navigation / theme / settings ---------- */
 function showSection(name){
@@ -625,7 +675,8 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("scrim").onclick=()=>{document.body.classList.remove("nav-open");$("scrim").hidden=true};
   $("search-form").addEventListener("submit",e=>{e.preventDefault();
     const v=$("city-input").value.trim();if(v)loadCity(v)});
-  $("location-btn").onclick=()=>loadCurrentLocation(false);
+  $("location-btn").onclick=()=>loadCurrentLocation(false,true);
+  $("refresh-location-btn").onclick=()=>loadCurrentLocation(false,true);
   document.querySelectorAll("#rain-windows button").forEach(b=>b.onclick=()=>{
     rainMin=Number(b.dataset.min);
     document.querySelectorAll("#rain-windows button").forEach(x=>x.classList.toggle("active",x===b));

@@ -218,3 +218,9 @@ body[data-weather="storm"] .bg::after{animation:lightning 7s ease-in-out infinit
   .card{padding:17px}.hero{padding:21px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Location loading animation */
+.loc-pulse{font-size:1.4rem;animation:locPulse 1s ease-in-out infinite}
+@keyframes locPulse{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.35);opacity:1}}
+button.locating{opacity:.65;pointer-events:none}
+button.locating .hide-sm::after{content:"…"}
