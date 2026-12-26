@@ -1,41 +1,73 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Weather App — Banoth Shashikanth</title>
-  <link rel="stylesheet" href="style.css" />
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Weather App — Live Weather &amp; Forecast</title>
+<meta name="description" content="Search any city for live weather and a 5-day forecast, right on your phone.">
+<meta name="theme-color" content="#0369a1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Weather">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="app">
-    <h1>🌤️ Weather App</h1>
-    <p class="subtitle">Search any city to see live weather</p>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <div class="logo">🌤️ Weather<span>App</span></div>
+    <button type="button" id="installBtn" class="install-btn">⬇ Install app</button>
+    <a class="gh" href="https://github.com/shashibanoth868-dot/weather-app" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</header>
 
+<main class="wrap app">
+  <section class="hero">
+    <h1>Live weather, any city</h1>
+    <p>Search a city to see current temperature, condition, humidity, wind and the next 5 days.</p>
+  </section>
+
+  <section class="card search-card">
     <form id="search-form" class="search">
-      <input id="city-input" type="text" placeholder="Enter city name, e.g. Hyderabad" autocomplete="off" required />
+      <input id="city-input" type="text" placeholder="Enter city name, e.g. Hyderabad" autocomplete="off" enterkeyhint="search" required>
       <button type="submit" id="search-btn">Search</button>
     </form>
-
+    <div class="chips">
+      <button type="button" class="chip" data-city="Hyderabad">Hyderabad</button>
+      <button type="button" class="chip" data-city="Varanasi">Varanasi</button>
+      <button type="button" class="chip" data-city="Bengaluru">Bengaluru</button>
+      <button type="button" class="chip" data-city="Chennai">Chennai</button>
+      <button type="button" class="chip" data-city="Delhi">Delhi</button>
+    </div>
+    <div id="installHint" class="install-hint" hidden>
+      <p><b>Install cheyyali ante:</b></p>
+      <p id="installSteps"></p>
+    </div>
     <p id="status" class="status" aria-live="polite"></p>
+  </section>
 
-    <section id="result" class="card hidden">
-      <h2 id="place"></h2>
-      <div class="temp-row">
-        <span id="icon" class="icon"></span>
-        <span id="temperature" class="temperature"></span>
-      </div>
-      <p id="condition" class="condition"></p>
-      <div class="details">
-        <div><span>Humidity</span><strong id="humidity"></strong></div>
-        <div><span>Wind</span><strong id="wind"></strong></div>
-        <div><span>Feels like</span><strong id="feels"></strong></div>
-      </div>
-      <h3>Next 5 days</h3>
-      <div id="forecast" class="forecast"></div>
-    </section>
+  <section id="result" class="card hidden">
+    <h2 id="place"></h2>
+    <div class="temp-row">
+      <span id="icon" class="icon"></span>
+      <span id="temperature" class="temperature"></span>
+    </div>
+    <p id="condition" class="condition"></p>
+    <p id="updated" class="updated"></p>
+    <div class="details">
+      <div><span>Humidity</span><strong id="humidity"></strong></div>
+      <div><span>Wind</span><strong id="wind"></strong></div>
+      <div><span>Feels like</span><strong id="feels"></strong></div>
+    </div>
+    <h3>Next 5 days</h3>
+    <div id="forecast" class="forecast"></div>
+  </section>
 
-    <footer>Built by Banoth Shashikanth · Data from Open-Meteo</footer>
-  </main>
-  <script src="script.js"></script>
+  <footer>Built by Banoth Shashikanth · Data from Open-Meteo</footer>
+</main>
+<script src="script.js"></script>
 </body>
 </html>

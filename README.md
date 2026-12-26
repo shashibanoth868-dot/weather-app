@@ -33,3 +33,14 @@ Weather data comes from the free [Open-Meteo API](https://open-meteo.com/) — n
 - Handling loading and error states
 - Updating the DOM from JSON data
 - Responsive CSS with grid and media queries
+
+## Install as a Mobile App (PWA)
+
+Live: https://shashibanoth868-dot.github.io/weather-app/
+
+- **Android (Chrome):** open the live link → tap **Install app**, or ⋮ menu → **Install app / Add to Home screen**.
+- **iPhone:** Chrome on iPhone cannot install web apps. Open the link in **Safari** → **Share** → **Add to Home Screen** → **Add**. The Weather icon appears on the home screen and opens full-screen.
+
+The app shell is cached for offline opening; live weather always needs internet (Open-Meteo API).
+
+Regenerate PNG icons with `python3 tools/make_icons.py`.

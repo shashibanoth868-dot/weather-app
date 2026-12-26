@@ -32,14 +32,22 @@ async function fetchJson(url) {
 }
 
 async function searchCity(city) {
+  /* Ask for several matches: names like "Hyderabad" exist in more than one
+     country, and taking result[0] blindly can show another city's weather.
+     Among exact-name matches, pick the largest city by population
+     (Hyderabad, India >> Hyderabad, Pakistan). */
   const geoUrl =
     "https://geocoding-api.open-meteo.com/v1/search?name=" +
-    encodeURIComponent(city) + "&count=1&language=en&format=json";
+    encodeURIComponent(city) + "&count=10&language=en&format=json";
   const geo = await fetchJson(geoUrl);
   if (!geo.results || geo.results.length === 0) {
     throw new Error('City "' + city + '" not found. Check the spelling and try again.');
   }
-  return geo.results[0];
+  const exact = geo.results.filter(
+    (r) => r.name && r.name.toLowerCase() === city.toLowerCase()
+  );
+  const pool = exact.length ? exact : geo.results;
+  return pool.slice().sort((a, b) => (b.population || 0) - (a.population || 0))[0];
 }
 
 async function fetchWeather(latitude, longitude) {
@@ -48,6 +56,9 @@ async function fetchWeather(latitude, longitude) {
     "&longitude=" + longitude +
     "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m" +
     "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+    /* Explicit units + the city's own timezone, so "current" temperature
+       is in °C for that place, not the viewer's timezone. */
+    "&temperature_unit=celsius&wind_speed_unit=kmh" +
     "&timezone=auto&forecast_days=6";
   return fetchJson(url);
 }
@@ -57,10 +68,19 @@ function render(place, data) {
   const [label, emoji] = condition(current.weather_code);
 
   document.getElementById("place").textContent =
-    place.name + (place.country ? ", " + place.country : "");
+    place.name +
+    (place.admin1 ? ", " + place.admin1 : "") +
+    (place.country ? ", " + place.country : "");
   document.getElementById("icon").textContent = emoji;
+  /* Show the API value as-is (1 decimal), no rounding surprises. */
   document.getElementById("temperature").textContent =
-    Math.round(current.temperature_2m) + "°C";
+    Number(current.temperature_2m).toFixed(1) + "°C";
+  const updatedEl = document.getElementById("updated");
+  if (updatedEl && current.time) {
+    updatedEl.textContent =
+      "Updated " + current.time.replace("T", " ") +
+      (data.timezone ? " (" + data.timezone + ")" : "");
+  }
   document.getElementById("condition").textContent = label;
   document.getElementById("humidity").textContent =
     current.relative_humidity_2m + "%";
@@ -109,3 +129,69 @@ form.addEventListener("submit", async (event) => {
     button.disabled = false;
   }
 });
+
+/* --- Quick city chips --- */
+document.querySelectorAll(".chip[data-city]").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    input.value = chip.dataset.city;
+    form.requestSubmit();
+  });
+});
+
+/* --- PWA: install prompt + service worker --- */
+let deferredInstall = null;
+const installBtn = document.getElementById("installBtn");
+const installHint = document.getElementById("installHint");
+const installSteps = document.getElementById("installSteps");
+const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
+const ua = navigator.userAgent || "";
+const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/.test(ua);
+
+/* Install button is ALWAYS visible (unless already installed).
+   Chrome only fires beforeinstallprompt on Android/desktop when criteria
+   are met; iPhone Chrome can never install — Safari is required there. */
+function installInstructions() {
+  if (isIOS) {
+    return "iPhone lo Chrome nunchi install kadhu. <b>Safari</b> lo ee page open cheyyi → kinda <b>Share</b> (⬆) tap cheyyi → <b>Add to Home Screen</b> → <b>Add</b>. App icon home screen mida vastundi.";
+  }
+  if (isAndroid) {
+    return "Chrome lo paina <b>⋮ menu</b> tap cheyyi → <b>Install app</b> leda <b>Add to Home screen</b> → <b>Install</b>. Option kanipinchakapothe page refresh chesi koncham sepu wait cheyyi.";
+  }
+  return "Chrome address bar right side <b>install icon</b> (⬇) click cheyyi, leda ⋮ menu → <b>Cast, save and share</b> → <b>Install page as app</b>.";
+}
+if (installSteps) installSteps.innerHTML = installInstructions();
+if (isStandalone) {
+  if (installBtn) installBtn.hidden = true;
+  if (installHint) installHint.hidden = true;
+} else if (installBtn) {
+  installBtn.hidden = false;
+}
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstall = e;
+  if (installBtn) installBtn.hidden = false;
+});
+if (installBtn) {
+  installBtn.addEventListener("click", async () => {
+    if (deferredInstall) {
+      deferredInstall.prompt();
+      const choice = await deferredInstall.userChoice;
+      deferredInstall = null;
+      if (choice && choice.outcome === "accepted") installBtn.hidden = true;
+    } else if (installHint) {
+      installHint.hidden = false;
+      installHint.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  });
+}
+window.addEventListener("appinstalled", () => {
+  if (installBtn) installBtn.hidden = true;
+  if (installHint) installHint.hidden = true;
+});
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  });
+}
